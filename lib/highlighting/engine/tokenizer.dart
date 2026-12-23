@@ -259,10 +259,26 @@ LineTokenizeResult tokenizeLine(
 
 List<String> _scopesOf(List<Frame> frames) => [
       for (final frame in frames) ...[
-        if (frame.scopeName != null) frame.scopeName!,
-        if (frame.contentScopeName != null) frame.contentScopeName!,
+        ..._scopeParts(frame.scopeName),
+        ..._scopeParts(frame.contentScopeName),
       ],
     ];
+
+/// A grammar's `name`/`contentName` can list more than one scope,
+/// space-separated (e.g. MagicPython's base-class rule applies both
+/// `entity.other.inherited-class` and `variable.parameter.class` to the
+/// same span), all applying to the same span at once rather than one
+/// nesting inside the other. Splitting them into separate scope stack
+/// entries, in the order written, is what real TextMate engines do, and
+/// is what lets a theme's rule for either one match; written order
+/// matters, since the last one becomes the innermost/most-specific entry
+/// theme resolution checks first.
+Iterable<String> _scopeParts(String? name) sync* {
+  if (name == null) return;
+  for (final part in name.split(' ')) {
+    if (part.isNotEmpty) yield part;
+  }
+}
 
 class _Found {
   const _Found(this.start, this.isEnd, this.leaf, this.match);
@@ -346,7 +362,7 @@ void _emitCaptures(
 ) {
   final baseScopes = [
     ...enclosingScopes,
-    if (ruleScopeName != null) ruleScopeName,
+    ..._scopeParts(ruleScopeName),
   ];
 
   if (captures == null || captures.isEmpty) {
@@ -369,7 +385,7 @@ void _emitCaptures(
 
   final rootScopes = [
     ...baseScopes,
-    if (captures[0]?.scopeName != null) captures[0]!.scopeName!,
+    ..._scopeParts(captures[0]?.scopeName),
   ];
 
   if (spans.isEmpty) {
@@ -393,7 +409,7 @@ void _emitCaptures(
     }
     final childScopes = [
       ...stack.last.scopes,
-      if (span.scopeName != null) span.scopeName!,
+      ..._scopeParts(span.scopeName),
     ];
     stack.add((end: span.end, scopes: childScopes));
   }

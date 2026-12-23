@@ -75,15 +75,18 @@ h1 { color: red; }
       final ifSpan = leaves.firstWhere((leaf) => leaf.text.contains('if'));
       final commentSpan =
           leaves.firstWhere((leaf) => leaf.text.contains('// hello'));
-      final functionSpan =
+      // A built-in call like console.log reads as support.function.js, not
+      // the more specific entity.name.function.js a user-defined function
+      // gets, so it's colored differently (see scope_theme.dart).
+      final builtinFunctionSpan =
           leaves.firstWhere((leaf) => leaf.text.contains('log'));
       final cssPropertySpan =
           leaves.firstWhere((leaf) => leaf.text.contains('color'));
 
       expect(ifSpan.style.color, const Color(0xFFC678DD));
-      expect(commentSpan.style.color, const Color(0xFF5C6370));
-      expect(functionSpan.style.color, const Color(0xFF61AFEF));
-      expect(cssPropertySpan.style.color, const Color(0xFFD19A66));
+      expect(commentSpan.style.color, const Color(0xFF7F848E));
+      expect(builtinFunctionSpan.style.color, const Color(0xFF56B6C2));
+      expect(cssPropertySpan.style.color, const Color(0xFFABB2BF));
     });
 
     test(
@@ -105,8 +108,9 @@ h1 { color: red; }
     });
 
     test(
-        'highlights a percentage value and a non-standard color name like '
-        'regular values, not as plain text or a keyword', () async {
+        'highlights a percentage value and a non-standard color name as '
+        'their own real-theme colors, not as plain text or a keyword',
+        () async {
       final registry = TextMateHighlighterRegistry.createForTests();
       await registry.initialize();
 
@@ -122,12 +126,14 @@ h1 { color: red; }
       );
 
       final leaves = _flattenTextSpans(span);
-      final percentage = leaves.firstWhere((leaf) => leaf.text == '80%');
+      final number = leaves.firstWhere((leaf) => leaf.text == '80');
+      final unit = leaves.firstWhere((leaf) => leaf.text == '%');
       final nonStandardColor =
           leaves.firstWhere((leaf) => leaf.text.contains('burlywood'));
 
-      expect(percentage.style.color, const Color(0xFFD19A66));
-      expect(nonStandardColor.style.color, const Color(0xFF98C379));
+      expect(number.style.color, const Color(0xFFD19A66));
+      expect(unit.style.color, const Color(0xFFE06C75));
+      expect(nonStandardColor.style.color, const Color(0xFFFFFFFF));
     });
 
     test('highlights css selectors with selector color', () async {
@@ -154,8 +160,8 @@ body {
       final menuSelector =
           leaves.firstWhere((leaf) => leaf.text.contains('.menu'));
 
-      expect(bodySelector.style.color, const Color(0xFFE5C07B));
-      expect(menuSelector.style.color, const Color(0xFFE5C07B));
+      expect(bodySelector.style.color, const Color(0xFFE06C75));
+      expect(menuSelector.style.color, const Color(0xFFD19A66));
     });
   });
 }
