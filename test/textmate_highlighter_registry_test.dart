@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
 
@@ -85,6 +86,24 @@ h1 { color: red; }
       expect(cssPropertySpan.style.color, const Color(0xFFD19A66));
     });
 
+    test(
+        'highlights correctly when only the packages/-prefixed asset path '
+        'resolves, as when a host app depends on this package', () async {
+      final registry = TextMateHighlighterRegistry.createForTests();
+      registry.configureForTests(assetBundle: _PackagePrefixOnlyAssetBundle());
+      await registry.initialize();
+
+      final span = registry.buildTextSpan(
+        text: '<p>hello</p>',
+        language: 'html',
+        style: const TextStyle(color: Colors.white),
+      );
+
+      final leaves = _flattenTextSpans(span);
+      final tagSpan = leaves.firstWhere((leaf) => leaf.text.contains('p'));
+      expect(tagSpan.style.color, isNot(Colors.white));
+    });
+
     test('highlights css selectors with selector color', () async {
       final registry = TextMateHighlighterRegistry.createForTests();
       await registry.initialize();
@@ -152,4 +171,29 @@ class _TextLeaf {
 
   final String text;
   final TextStyle style;
+}
+
+/// Serves assets only under the `packages/phone_ide/` prefix Flutter uses
+/// for this package's own bundled assets when a host app depends on it,
+/// rejecting the plain path that only resolves when this package is the
+/// Flutter project's root (as in this package's own tests).
+class _PackagePrefixOnlyAssetBundle extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) {
+    if (!key.startsWith('packages/phone_ide/')) {
+      return Future<ByteData>.error(StateError('Not found: $key'));
+    }
+    return rootBundle.load(key.substring('packages/phone_ide/'.length));
+  }
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) {
+    if (!key.startsWith('packages/phone_ide/')) {
+      return Future<String>.error(StateError('Not found: $key'));
+    }
+    return rootBundle.loadString(
+      key.substring('packages/phone_ide/'.length),
+      cache: cache,
+    );
+  }
 }

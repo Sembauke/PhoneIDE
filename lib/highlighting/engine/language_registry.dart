@@ -114,12 +114,26 @@ class LanguageRegistry implements GrammarRepository {
   }
 
   Future<CompiledGrammar> _loadAndCompile(String assetPath) async {
-    var json = jsonDecode(await _assetBundle.loadString(assetPath)) as Map<String, Object?>;
+    var json = jsonDecode(await _loadAssetString(assetPath)) as Map<String, Object?>;
     if (assetPath == _javascriptAsset) {
       json = patchJavaScriptFunctionCalls(json);
     }
     final grammar = Grammar.fromJson(json);
     return CompiledGrammar.compile(grammar, this, logger: _logger);
+  }
+
+  /// Flutter keys this package's own assets by their plain declared path
+  /// (e.g. `assets/grammars/html.json`) only when this package is the
+  /// Flutter project's root -- true for this package's own tests and
+  /// example app. A host app that merely depends on this package (like a
+  /// real consumer) instead keys them under `packages/phone_ide/...`. Try
+  /// the plain path first and fall back to the prefixed one so both work.
+  Future<String> _loadAssetString(String assetPath) async {
+    try {
+      return await _assetBundle.loadString(assetPath);
+    } catch (_) {
+      return _assetBundle.loadString('packages/phone_ide/$assetPath');
+    }
   }
 
   /// The compiled grammar to use for [language] (already canonicalized by
