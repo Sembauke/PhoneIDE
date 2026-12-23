@@ -18,6 +18,7 @@
 
 #### Added and fixed
 
+- Fix CSS unit suffixes (e.g. the `%` in `80%`) and non-standard W3C color names (e.g. `burlywood`) being colored as a keyword or not colored at all; both now match their sibling number/color rules.
 - Fix the in-house highlighting engine loading no grammars, and silently falling back to plain text, when this package is used as a dependency rather than run as its own project (e.g. its own tests and example app) -- Flutter serves a dependency's bundled assets under a `packages/phone_ide/` prefix that the engine wasn't trying.
 - Add `EditorState.undo()` and `.redo()`, acting on whichever region is currently focused, backed by Flutter's `UndoHistoryController` per region. Export `TextFieldData` from `phone_ide.dart` so hosts can reference it directly.
 - Add TypeScript, TSX, and JSX syntax highlighting alongside HTML, CSS, JavaScript, and Python, all through the new in-house engine (`lib/highlighting/engine/`), which tokenizes incrementally so an edit only re-renders the lines it could plausibly have changed. Add `TextMateHighlighterRegistry.highlighterFor` for callers (such as `TextEditingControllerIDE`) that want to keep one incremental highlighter per document rather than re-tokenize from scratch on every call.

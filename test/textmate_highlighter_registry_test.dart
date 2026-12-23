@@ -104,6 +104,32 @@ h1 { color: red; }
       expect(tagSpan.style.color, isNot(Colors.white));
     });
 
+    test(
+        'highlights a percentage value and a non-standard color name like '
+        'regular values, not as plain text or a keyword', () async {
+      final registry = TextMateHighlighterRegistry.createForTests();
+      await registry.initialize();
+
+      final span = registry.buildTextSpan(
+        text: '''
+.menu {
+  width: 80%;
+  background-color: burlywood;
+}
+''',
+        language: 'css',
+        style: const TextStyle(color: Colors.white),
+      );
+
+      final leaves = _flattenTextSpans(span);
+      final percentage = leaves.firstWhere((leaf) => leaf.text == '80%');
+      final nonStandardColor =
+          leaves.firstWhere((leaf) => leaf.text.contains('burlywood'));
+
+      expect(percentage.style.color, const Color(0xFFD19A66));
+      expect(nonStandardColor.style.color, const Color(0xFF98C379));
+    });
+
     test('highlights css selectors with selector color', () async {
       final registry = TextMateHighlighterRegistry.createForTests();
       await registry.initialize();

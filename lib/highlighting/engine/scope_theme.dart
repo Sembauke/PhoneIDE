@@ -89,6 +89,10 @@ final List<_Rule> _rules = [
   (($s) => _starts($s, 'support.type.'), (t) => t.type),
   (($s) => _starts($s, 'storage.type.'), (t) => t.type),
   (($s) => _starts($s, 'keyword.operator.'), (t) => t.operator),
+  // A unit suffix (the `%` in `80%`, or `px`/`em`/...) is part of a numeric
+  // value, not a language keyword, even though CSS's grammar roots its
+  // scope at `keyword.`.
+  (($s) => _starts($s, 'keyword.other.unit.'), (t) => t.number),
   (($s) => _starts($s, 'keyword.'), (t) => t.keyword),
   (($s) => _starts($s, 'storage.'), (t) => t.keyword),
   (($s) => _starts($s, 'variable.'), (t) => t.variable),
@@ -97,5 +101,11 @@ final List<_Rule> _rules = [
   // string, rather than the kind of symbolic constant the generic
   // `support.constant.` rule below is meant for.
   (($s) => _starts($s, 'support.constant.color.'), (t) => t.string),
+  // CSS's grammar scopes its "extended" named colors (e.g. `burlywood`) as
+  // `invalid.deprecated.color.*` rather than `support.constant.color.*` --
+  // a historical CSS2.1-vs-extended-color-list distinction in the upstream
+  // grammar, not an actual error -- but it's still a color literal like its
+  // "standard" sibling above.
+  (($s) => _starts($s, 'invalid.deprecated.color.'), (t) => t.string),
   (($s) => _starts($s, 'support.constant.'), (t) => t.number),
 ];
