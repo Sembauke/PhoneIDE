@@ -32,6 +32,11 @@ of colors this project's own color-naming scheme (`EditorSyntaxTheme`'s
 named fields) actually needs were taken from it; no other part of the theme
 (editor chrome colors, semantic-highlighting rules, etc.) is used.
 
+`EditorSyntaxTheme.everforestDark` likewise takes its colors from the real
+"Everforest Dark" theme (MIT License, Copyright sainnhe), from
+[`sainnhe/everforest-vscode`](https://github.com/sainnhe/everforest-vscode)'s
+own `themes/everforest-dark.json`.
+
 ## Why JSX uses the TSX grammar
 
 `microsoft/TypeScript-TmLanguage` publishes `TypeScript.tmLanguage` and

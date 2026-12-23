@@ -40,6 +40,32 @@ class EditorSyntaxTheme {
     invalid: Color(0xFFFFFFFF),
   );
 
+  /// Everforest Dark, a soft, nature-toned green palette. Each color is
+  /// the real "Everforest Dark" theme's own color for the scope that most
+  /// centrally defines this field (e.g. [tag] from its color for
+  /// `entity.name.tag`), reusing `scope_theme.dart`'s existing scope-to-field
+  /// rules rather than rederiving them, since those rules group scopes by
+  /// where [atomOneDark]'s source theme happened to agree on a color, and
+  /// Everforest does not always draw the same lines. Where the two
+  /// disagree, a field can carry scopes Everforest itself would have
+  /// colored differently (for example, [tag] also covers a few DOM/JS
+  /// built-in names that Everforest leaves as plain foreground text).
+  static const everforestDark = EditorSyntaxTheme(
+    foreground: Color(0xFFD3C6AA),
+    comment: Color(0xFF859289),
+    keyword: Color(0xFFE67E80),
+    string: Color(0xFFDBBC7F),
+    number: Color(0xFFD699B6),
+    type: Color(0xFF7FBBB3),
+    function: Color(0xFFA7C080),
+    tag: Color(0xFFE69875),
+    attribute: Color(0xFFDBBC7F),
+    operator: Color(0xFFE69875),
+    punctuation: Color(0xFFD3C6AA),
+    variable: Color(0xFFE69875),
+    invalid: Color(0xFFDA6362),
+  );
+
   final Color foreground;
   final Color comment;
   final Color keyword;
