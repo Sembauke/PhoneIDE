@@ -23,48 +23,48 @@ void main() {
           language: 'html',
           code: '<div class="x">hello</div>',
           tokens: {
-            'div': const Color(0xFFE06C75),
-            'x': const Color(0xFF98C379)
+            'div': const Color(0xFFE69875),
+            'x': const Color(0xFFDBBC7F)
           },
         ),
         (
           language: 'css',
           code: 'body { color: red; }',
           tokens: {
-            'body': const Color(0xFFE06C75),
-            'red': const Color(0xFFD19A66)
+            'body': const Color(0xFFE69875),
+            'red': const Color(0xFFD699B6)
           },
         ),
         (
           language: 'javascript',
           code: 'const value = 42;',
           tokens: {
-            'const': const Color(0xFFC678DD),
-            '42': const Color(0xFFD19A66)
+            'const': const Color(0xFFE67E80),
+            '42': const Color(0xFFD699B6)
           },
         ),
         (
           language: 'python',
           code: 'if True:\n    x = 1',
           tokens: {
-            'if': const Color(0xFFC678DD),
-            '1': const Color(0xFFD19A66),
+            'if': const Color(0xFFE67E80),
+            '1': const Color(0xFFD699B6),
           },
         ),
         (
           language: 'typescript',
           code: 'const value: number = 42;',
           tokens: {
-            'const': const Color(0xFFC678DD),
-            '42': const Color(0xFFD19A66),
+            'const': const Color(0xFFE67E80),
+            '42': const Color(0xFFD699B6),
           },
         ),
         (
           language: 'tsx',
           code: 'const el = <div>hi</div>;',
           tokens: {
-            'const': const Color(0xFFC678DD),
-            'div': const Color(0xFFE06C75),
+            'const': const Color(0xFFE67E80),
+            'div': const Color(0xFFE69875),
           },
         ),
       ];

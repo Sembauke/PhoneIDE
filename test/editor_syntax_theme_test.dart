@@ -25,7 +25,7 @@ void main() {
     expect(
         _styleAt(highlight(dark), code.indexOf('const')).color, dark.keyword);
     expect(_styleAt(highlight(light), code.indexOf('42')).color, light.number);
-    expect(_styleAt(highlight(null), 0).color, const Color(0xFFC678DD));
+    expect(_styleAt(highlight(null), 0).color, const Color(0xFFE67E80));
 
     // Returning to an evicted theme must rebuild its engines without changing defaults.
     for (var i = 0; i < 12; i++) {
@@ -33,7 +33,7 @@ void main() {
       expect(_styleAt(highlight(theme), 0).color, theme.keyword);
     }
     expect(_styleAt(highlight(light), 0).color, light.keyword);
-    expect(_styleAt(highlight(null), 0).color, const Color(0xFFC678DD));
+    expect(_styleAt(highlight(null), 0).color, const Color(0xFFE67E80));
   });
 
   test('plain fallback uses the requested foreground', () {
@@ -156,7 +156,7 @@ void main() {
       );
     }
     expect(_styleAt(defaultSpan, code.indexOf('(')).color,
-        EditorSyntaxTheme.atomOneDark.punctuation);
+        EditorSyntaxTheme.everforestDark.punctuation);
     expect(custom.toPlainText(), code);
   });
 
@@ -217,7 +217,7 @@ void main() {
     first.syntaxTheme = _theme(0xFFF0F000);
     expect(changes, 1);
     first.syntaxTheme = null;
-    expect(_styleAt(render(first), 0).color, const Color(0xFFC678DD));
+    expect(_styleAt(render(first), 0).color, const Color(0xFFE67E80));
     expect(first.value, editingValue);
   });
 }

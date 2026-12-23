@@ -52,13 +52,13 @@ class IncrementalHighlighter {
 
   /// Re-tokenizes only what changed in [text] since the last call, then
   /// builds a [TextSpan] coloring it per [syntaxTheme] (defaulting to
-  /// [EditorSyntaxTheme.atomOneDark] if not given). [style] carries
+  /// [EditorSyntaxTheme.everforestDark] if not given). [style] carries
   /// whatever non-color styling (font, size) the caller wants; only the
   /// outermost span needs it, since [TextSpan] inherits unset style fields
   /// from its ancestors.
   TextSpan buildTextSpan(String text, {TextStyle? style, EditorSyntaxTheme? syntaxTheme}) {
     _update(text);
-    final theme = syntaxTheme ?? EditorSyntaxTheme.atomOneDark;
+    final theme = syntaxTheme ?? EditorSyntaxTheme.everforestDark;
 
     if (_spansTheme != theme) {
       // Every cached span's colors were resolved against the previous

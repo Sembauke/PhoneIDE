@@ -20,17 +20,19 @@ dates.
 
 ## Theme color attribution
 
-`lib/highlighting/engine/scope_theme.dart`'s rule table and
-`EditorSyntaxTheme.atomOneDark`'s color values are derived mechanically from
-the real "One Dark Pro" VS Code theme's own `tokenColors`, fetched from
-[`shiki`](https://github.com/shikijs/shiki)'s bundled copy
+`lib/highlighting/engine/scope_theme.dart`'s rule table is derived
+mechanically from the real "One Dark Pro" VS Code theme's own `tokenColors`,
+fetched from [`shiki`](https://github.com/shikijs/shiki)'s bundled copy
 (`cdn.jsdelivr.net/npm/shiki@0.14.1/themes/one-dark-pro.json`), a faithful,
 CDN-hosted copy of the
 [`binaryify/OneDark-Pro`](https://github.com/Binaryify/OneDark-Pro) Visual
-Studio Code extension (MIT License, Copyright Binaryify). Only the handful
-of colors this project's own color-naming scheme (`EditorSyntaxTheme`'s
-named fields) actually needs were taken from it; no other part of the theme
-(editor chrome colors, semantic-highlighting rules, etc.) is used.
+Studio Code extension (MIT License, Copyright Binaryify): a one-off script
+resolved, for every distinct scope string this project's grammars can
+produce, which of that theme's real rules wins under real TextMate
+scope-selector matching, then grouped scopes into this project's own
+`EditorSyntaxTheme` fields (`tag`, `attribute`, and so on) by which of that
+theme's colors they resolved to. No color value from that theme is shipped;
+only this grouping is.
 
 `EditorSyntaxTheme.everforestDark` likewise takes its colors from the real
 "Everforest Dark" theme (MIT License, Copyright sainnhe), from
