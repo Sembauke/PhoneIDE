@@ -49,6 +49,10 @@ class EditorState extends State<Editor> {
   final _focusNodes = {
     for (final position in RegionPosition.values) position: FocusNode()
   };
+  final _undoControllers = {
+    for (final position in RegionPosition.values)
+      position: UndoHistoryController()
+  };
   late StreamSubscription<TextFieldData> _textfieldDataSub;
   bool isLoading = true;
   bool _hasBefore = false;
@@ -73,6 +77,12 @@ class EditorState extends State<Editor> {
         RegionPosition.inner => inController,
         RegionPosition.after => afterController,
       };
+
+  /// Undoes the last edit in whichever region is currently focused.
+  void undo() => _undoControllers[_activePosition]!.undo();
+
+  /// Redoes the last undone edit in whichever region is currently focused.
+  void redo() => _undoControllers[_activePosition]!.redo();
 
   List<RegionPosition> get _positions => [
         if (_hasBefore) RegionPosition.before,
@@ -193,6 +203,7 @@ class EditorState extends State<Editor> {
       _controller(position).removeListener(_controllerListeners[position]!);
       _controller(position).dispose();
       _focusNodes[position]!.dispose();
+      _undoControllers[position]!.dispose();
     }
     _activeLine.dispose();
     scrollController.dispose();
@@ -421,6 +432,7 @@ class EditorState extends State<Editor> {
                       _CodeField(
                           region: region,
                           controller: _controller(region.position),
+                          undoController: _undoControllers[region.position]!,
                           focusNode: _focusNodes[region.position]!,
                           options: widget.options,
                           style: style,

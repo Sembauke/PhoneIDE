@@ -156,6 +156,7 @@ class _CodeField extends StatelessWidget {
   const _CodeField(
       {required this.region,
       required this.controller,
+      required this.undoController,
       required this.focusNode,
       required this.options,
       required this.style,
@@ -166,6 +167,7 @@ class _CodeField extends StatelessWidget {
 
   final _DocumentRegion region;
   final TextEditingControllerIDE controller;
+  final UndoHistoryController undoController;
   final FocusNode focusNode;
   final EditorOptions options;
   final TextStyle style;
@@ -200,6 +202,7 @@ class _CodeField extends StatelessWidget {
           TextField(
             focusNode: focusNode,
             controller: controller,
+            undoController: undoController,
             readOnly: !options.isEditable,
             smartQuotesType: SmartQuotesType.disabled,
             smartDashesType: SmartDashesType.disabled,
