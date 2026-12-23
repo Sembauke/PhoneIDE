@@ -26,6 +26,7 @@
 - Fix `IncrementalHighlighter` reusing stale cached tokens when a single update changed more than one separate stretch of a document (e.g. a paste, or any caller that sets the full text in one go rather than one keystroke at a time), which could crash or silently mis-highlight everything after the first changed line.
 - Cache each line's rendered `TextSpan` and only rebuild the ones an edit actually re-tokenized, instead of rebuilding the whole document's spans on every keystroke; an edit deep in a large file now costs what the edit itself changed, not the file's size.
 - Add `EditorSyntaxTheme.atomOneDark` and `copyWith` for building custom palettes.
+- Add `EditorSyntaxTheme.everforestDark`, a soft green palette taken from the real "Everforest Dark" theme (see `assets/grammars/ATTRIBUTION.md`).
 - Preserve transparency in custom syntax colors, including colors with identical RGB values and different alpha.
 - Update the active-line highlight independently of document layout on cursor movement; cache horizontal width measurements until content or typography changes.
 - Preserve source line numbering around empty editable regions. Hide decorative gutter numbers from accessibility navigation.

@@ -52,6 +52,23 @@ void main() {
     }
   });
 
+  test('everforestDark highlights with its own distinct colors', () async {
+    final registry = TextMateHighlighterRegistry.createForTests();
+    await registry.initialize();
+    const theme = EditorSyntaxTheme.everforestDark;
+    const code = "if self.value == 3:\n    return 'hello' # comment";
+    final span = registry.buildTextSpan(
+      text: code,
+      language: 'python',
+      syntaxTheme: theme,
+    );
+    expect(_styleAt(span, 0).color, theme.keyword);
+    expect(_styleAt(span, code.indexOf('==')).color, theme.operator);
+    expect(_styleAt(span, code.indexOf('3')).color, theme.number);
+    expect(_styleAt(span, code.indexOf('hello')).color, theme.string);
+    expect(_styleAt(span, code.indexOf('# comment')).color, theme.comment);
+  });
+
   test('custom token colors retain independent alpha with identical RGB',
       () async {
     final registry = TextMateHighlighterRegistry.createForTests();

@@ -1,8 +1,11 @@
 /// Resolves a token's TextMate scopes (as `tokenizer.dart` emits them, e.g.
-/// `support.type.property-name.css`) to one of [EditorSyntaxTheme]'s ten
-/// colors.
+/// `support.type.property-name.css`) to one of [EditorSyntaxTheme]'s fields.
+/// This mapping from a scope to a field (e.g. "this is a [EditorSyntaxTheme.tag]")
+/// is the same for every [EditorSyntaxTheme]; only the color each field
+/// holds changes between one and another (see [EditorSyntaxTheme.atomOneDark]
+/// vs [EditorSyntaxTheme.everforestDark]).
 ///
-/// Every rule below, and [EditorSyntaxTheme.atomOneDark]'s ten color values,
+/// Every rule below, and [EditorSyntaxTheme.atomOneDark]'s color values,
 /// were derived mechanically from the real "One Dark Pro" VS Code theme's
 /// own `tokenColors` (see `assets/grammars/ATTRIBUTION.md`): a one-off
 /// script resolved, for every distinct scope string any of this project's
