@@ -1,9 +1,3 @@
-analyzer:
-  exclude:
-    - build/**
-    - android/**
-    - ios/**
-    - web/**
 include: package:lints/recommended.yaml
 linter:
   rules:

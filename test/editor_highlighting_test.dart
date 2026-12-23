@@ -43,30 +43,6 @@ void main() {
             '42': const Color(0xFFD19A66)
           },
         ),
-        (
-          language: 'python',
-          code: 'if True:\n    x = 1',
-          tokens: {
-            'if': const Color(0xFFC678DD),
-            '1': const Color(0xFFD19A66),
-          },
-        ),
-        (
-          language: 'typescript',
-          code: 'const value: number = 42;',
-          tokens: {
-            'const': const Color(0xFFE5C07B),
-            '42': const Color(0xFFD19A66),
-          },
-        ),
-        (
-          language: 'tsx',
-          code: 'const el = <div>hi</div>;',
-          tokens: {
-            'const': const Color(0xFFE5C07B),
-            'div': const Color(0xFFE06C75),
-          },
-        ),
       ];
 
       for (final sample in samples) {

@@ -110,13 +110,8 @@ EditorRegionOptions(
 ```
 
 Custom syntax colors preserve their alpha values. Leaving `syntaxTheme` null
-retains the original Atom One Dark colors. Highlighting is powered by an
-in-house TextMate grammar engine (see `lib/highlighting/engine/`) that
-tokenizes incrementally, re-running only the lines an edit could plausibly
-have changed rather than the whole document. Supported languages are HTML,
-CSS, JavaScript (`js`), Python (`py`), TypeScript (`ts`), TSX (`tsx`) and JSX
-(`jsx`); HTML can contain embedded CSS and JavaScript. Unknown languages
-remain editable as plain text.
+retains the original Atom One Dark colors. Supported languages are HTML, CSS,
+JavaScript (`js`) and Python (`py`); HTML can contain embedded CSS and JavaScript. Unknown languages remain editable as plain text.
 
 `EditorOptions` and `EditorRegionOptions` are immutable. Use `copyWith` to
 change them, then rebuild an editor with the same key, path and starting value

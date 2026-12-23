@@ -111,8 +111,24 @@ void main() {
     expect(_styleAt(py, python.indexOf('# comment')).color, theme.comment);
   });
 
+  test('custom foreground is preserved when it matches an internal marker',
+      () async {
+    final registry = TextMateHighlighterRegistry.createForTests();
+    await registry.initialize();
+    final theme = _theme(0xFF000001);
+    final span = registry.buildTextSpan(
+      text: 'plain text',
+      language: 'html',
+      syntaxTheme: theme,
+      style: const TextStyle(fontSize: 19),
+    );
+    expect(span.style!.color, theme.foreground);
+    expect(_styleAt(span, 0).color, theme.foreground);
+    expect(_styleAt(span, 0).fontSize, 19);
+  });
+
   test(
-      'custom punctuation colors bare brackets but preserves literal tokens in strings/comments',
+      'custom punctuation replaces rainbow brackets but preserves literal tokens',
       () async {
     final registry = TextMateHighlighterRegistry.createForTests();
     await registry.initialize();
@@ -138,7 +154,7 @@ void main() {
       );
     }
     expect(_styleAt(defaultSpan, code.indexOf('(')).color,
-        EditorSyntaxTheme.atomOneDark.punctuation);
+        const Color(0xFF5CAEEF));
     expect(custom.toPlainText(), code);
   });
 
