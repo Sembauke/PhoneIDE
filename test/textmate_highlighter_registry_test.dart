@@ -83,10 +83,10 @@ h1 { color: red; }
       final cssPropertySpan =
           leaves.firstWhere((leaf) => leaf.text.contains('color'));
 
-      expect(ifSpan.style.color, const Color(0xFFC678DD));
-      expect(commentSpan.style.color, const Color(0xFF7F848E));
-      expect(builtinFunctionSpan.style.color, const Color(0xFF56B6C2));
-      expect(cssPropertySpan.style.color, const Color(0xFFABB2BF));
+      expect(ifSpan.style.color, const Color(0xFFE67E80));
+      expect(commentSpan.style.color, const Color(0xFF859289));
+      expect(builtinFunctionSpan.style.color, const Color(0xFFE69875));
+      expect(cssPropertySpan.style.color, const Color(0xFFD3C6AA));
     });
 
     test(
@@ -131,9 +131,9 @@ h1 { color: red; }
       final nonStandardColor =
           leaves.firstWhere((leaf) => leaf.text.contains('burlywood'));
 
-      expect(number.style.color, const Color(0xFFD19A66));
-      expect(unit.style.color, const Color(0xFFE06C75));
-      expect(nonStandardColor.style.color, const Color(0xFFFFFFFF));
+      expect(number.style.color, const Color(0xFFD699B6));
+      expect(unit.style.color, const Color(0xFFE69875));
+      expect(nonStandardColor.style.color, const Color(0xFFDA6362));
     });
 
     test('highlights css selectors with selector color', () async {
@@ -160,8 +160,8 @@ body {
       final menuSelector =
           leaves.firstWhere((leaf) => leaf.text.contains('.menu'));
 
-      expect(bodySelector.style.color, const Color(0xFFE06C75));
-      expect(menuSelector.style.color, const Color(0xFFD19A66));
+      expect(bodySelector.style.color, const Color(0xFFE69875));
+      expect(menuSelector.style.color, const Color(0xFFDBBC7F));
     });
   });
 }

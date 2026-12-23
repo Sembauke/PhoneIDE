@@ -19,37 +19,17 @@ class EditorSyntaxTheme {
     required this.invalid,
   });
 
-  /// Atom One Dark, matching the editor's built-in palette. Colors are
-  /// taken verbatim from the real "One Dark Pro" VS Code theme's
-  /// `tokenColors` (see `scope_theme.dart`, which maps this project's
-  /// TextMate scopes to these same ten colors the same way that theme
-  /// does), not approximated.
-  static const atomOneDark = EditorSyntaxTheme(
-    foreground: Color(0xFFABB2BF),
-    comment: Color(0xFF7F848E),
-    keyword: Color(0xFFC678DD),
-    string: Color(0xFF98C379),
-    number: Color(0xFFD19A66),
-    type: Color(0xFFE5C07B),
-    function: Color(0xFF61AFEF),
-    tag: Color(0xFFE06C75),
-    attribute: Color(0xFFD19A66),
-    operator: Color(0xFF56B6C2),
-    punctuation: Color(0xFFABB2BF),
-    variable: Color(0xFFE06C75),
-    invalid: Color(0xFFFFFFFF),
-  );
-
-  /// Everforest Dark, a soft, nature-toned green palette. Each color is
-  /// the real "Everforest Dark" theme's own color for the scope that most
-  /// centrally defines this field (e.g. [tag] from its color for
-  /// `entity.name.tag`), reusing `scope_theme.dart`'s existing scope-to-field
-  /// rules rather than rederiving them, since those rules group scopes by
-  /// where [atomOneDark]'s source theme happened to agree on a color, and
-  /// Everforest does not always draw the same lines. Where the two
-  /// disagree, a field can carry scopes Everforest itself would have
-  /// colored differently (for example, [tag] also covers a few DOM/JS
-  /// built-in names that Everforest leaves as plain foreground text).
+  /// Everforest Dark, a soft, nature-toned green palette, and this editor's
+  /// default theme. Each color is the real "Everforest Dark" theme's own
+  /// color for the scope that most centrally defines this field (e.g. [tag]
+  /// from its color for `entity.name.tag`), reusing `scope_theme.dart`'s
+  /// existing scope-to-field rules rather than rederiving them, since those
+  /// rules group scopes by where the real "One Dark Pro" VS Code theme
+  /// happened to agree on a color (see `scope_theme.dart`), and Everforest
+  /// does not always draw the same lines. Where the two disagree, a field
+  /// can carry scopes Everforest itself would have colored differently (for
+  /// example, [tag] also covers a few DOM/JS built-in names that Everforest
+  /// leaves as plain foreground text).
   static const everforestDark = EditorSyntaxTheme(
     foreground: Color(0xFFD3C6AA),
     comment: Color(0xFF859289),

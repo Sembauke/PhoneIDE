@@ -2,12 +2,11 @@
 /// `support.type.property-name.css`) to one of [EditorSyntaxTheme]'s fields.
 /// This mapping from a scope to a field (e.g. "this is a [EditorSyntaxTheme.tag]")
 /// is the same for every [EditorSyntaxTheme]; only the color each field
-/// holds changes between one and another (see [EditorSyntaxTheme.atomOneDark]
-/// vs [EditorSyntaxTheme.everforestDark]).
+/// holds changes between one preset and another, or a custom one built with
+/// [EditorSyntaxTheme.copyWith].
 ///
-/// Every rule below, and [EditorSyntaxTheme.atomOneDark]'s color values,
-/// were derived mechanically from the real "One Dark Pro" VS Code theme's
-/// own `tokenColors` (see `assets/grammars/ATTRIBUTION.md`): a one-off
+/// Every rule below was derived mechanically from the real "One Dark Pro" VS
+/// Code theme's own `tokenColors` (see `assets/grammars/ATTRIBUTION.md`): a one-off
 /// script resolved, for every distinct scope string any of this project's
 /// six bundled grammars can produce, which of that theme's real rules wins
 /// under real TextMate scope-selector matching (deepest scope in the stack,

@@ -101,7 +101,7 @@ void main() {
 
     final runs = _runs(span);
     final commentRun = runs.firstWhere((r) => r.$1.contains('const c'));
-    expect(commentRun.$2, EditorSyntaxTheme.atomOneDark.comment,
+    expect(commentRun.$2, EditorSyntaxTheme.everforestDark.comment,
         reason: 'line c is now inside the open block comment');
   });
 
@@ -121,7 +121,7 @@ void main() {
 
     final runs = _runs(span);
     final numberRun = runs.firstWhere((r) => r.$1 == '2');
-    expect(numberRun.$2, isNot(EditorSyntaxTheme.atomOneDark.comment),
+    expect(numberRun.$2, isNot(EditorSyntaxTheme.everforestDark.comment),
         reason: 'line b is code again, not still inside the comment');
   });
 
