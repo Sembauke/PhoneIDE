@@ -18,6 +18,20 @@ dates.
 | `typescript.json` | TypeScript | [microsoft/TypeScript-TmLanguage](https://github.com/microsoft/TypeScript-TmLanguage) | MIT License, Copyright Microsoft Corporation |
 | `tsx.json` | TypeScript React (TSX), and reused for plain JSX | [microsoft/TypeScript-TmLanguage](https://github.com/microsoft/TypeScript-TmLanguage) | MIT License, Copyright Microsoft Corporation |
 
+## Theme color attribution
+
+`lib/highlighting/engine/scope_theme.dart`'s rule table and
+`EditorSyntaxTheme.atomOneDark`'s color values are derived mechanically from
+the real "One Dark Pro" VS Code theme's own `tokenColors`, fetched from
+[`shiki`](https://github.com/shikijs/shiki)'s bundled copy
+(`cdn.jsdelivr.net/npm/shiki@0.14.1/themes/one-dark-pro.json`), a faithful,
+CDN-hosted copy of the
+[`binaryify/OneDark-Pro`](https://github.com/Binaryify/OneDark-Pro) Visual
+Studio Code extension (MIT License, Copyright Binaryify). Only the handful
+of colors this project's own color-naming scheme (`EditorSyntaxTheme`'s
+named fields) actually needs were taken from it; no other part of the theme
+(editor chrome colors, semantic-highlighting rules, etc.) is used.
+
 ## Why JSX uses the TSX grammar
 
 `microsoft/TypeScript-TmLanguage` publishes `TypeScript.tmLanguage` and

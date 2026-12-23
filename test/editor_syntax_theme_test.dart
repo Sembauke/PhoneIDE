@@ -70,6 +70,7 @@ void main() {
       operator: rgb.withValues(alpha: .9),
       punctuation: rgb.withValues(alpha: .2),
       variable: rgb,
+      invalid: rgb.withValues(alpha: .15),
     );
     const html = '<div class="box">text</div>\n'
         '<script>const value = 42; console.log("hello"); // comment\n</script>\n'
@@ -87,10 +88,10 @@ void main() {
       'box': theme.string,
       'const': theme.keyword,
       '42': theme.number,
-      'log': theme.function,
+      'log': theme.operator,
       '// comment': theme.comment,
-      '.menu': theme.type,
-      'color': theme.attribute,
+      '.menu': theme.attribute,
+      'color': theme.foreground,
       '(': theme.punctuation,
     }.entries) {
       expect(_styleAt(span, html.indexOf(entry.key)).color, entry.value,
@@ -104,7 +105,7 @@ void main() {
     );
     expect(py.toPlainText(), python);
     expect(_styleAt(py, 0).color, theme.keyword);
-    expect(_styleAt(py, python.indexOf('self')).color, theme.variable);
+    expect(_styleAt(py, python.indexOf('self')).color, theme.type);
     expect(_styleAt(py, python.indexOf('==')).color, theme.operator);
     expect(_styleAt(py, python.indexOf('3')).color, theme.number);
     expect(_styleAt(py, python.indexOf('hello')).color, theme.string);
@@ -217,6 +218,7 @@ EditorSyntaxTheme _theme(int base) => EditorSyntaxTheme(
       operator: Color(base + 10),
       punctuation: Color(base + 11),
       variable: Color(base + 12),
+      invalid: Color(base + 13),
     );
 
 TextStyle _styleAt(TextSpan span, int position) {

@@ -31,8 +31,8 @@ void main() {
           language: 'css',
           code: 'body { color: red; }',
           tokens: {
-            'body': const Color(0xFFE5C07B),
-            'red': const Color(0xFF98C379)
+            'body': const Color(0xFFE06C75),
+            'red': const Color(0xFFD19A66)
           },
         ),
         (
@@ -55,7 +55,7 @@ void main() {
           language: 'typescript',
           code: 'const value: number = 42;',
           tokens: {
-            'const': const Color(0xFFE5C07B),
+            'const': const Color(0xFFC678DD),
             '42': const Color(0xFFD19A66),
           },
         ),
@@ -63,7 +63,7 @@ void main() {
           language: 'tsx',
           code: 'const el = <div>hi</div>;',
           tokens: {
-            'const': const Color(0xFFE5C07B),
+            'const': const Color(0xFFC678DD),
             'div': const Color(0xFFE06C75),
           },
         ),
