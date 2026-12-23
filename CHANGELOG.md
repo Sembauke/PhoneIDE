@@ -14,9 +14,13 @@
 - Host `InputDecorationTheme` no longer styles code fields. Configure editor, region, caret, selection, and gutter colors through `EditorOptions` and `EditorRegionOptions` instead. The default gutter border remains `#888888`; set `linebarBorderColor` to customize or hide it.
 - Taps on unused editor space or the gutter now focus the main editable field. Focus changes no longer emit `onTextChange` or `editableRegion`; use `textfieldData` for focus/controller notifications and the text streams only for actual edits.
 - Read-only editors reject toolbar/controller text mutations as well as keyboard edits. To replace read-only content, rebuild with a new `defaultValue`.
+- Replace the `syntax_highlight`-based highlighter with an in-house TextMate grammar engine. Removed the `syntax_highlight` dependency and the now-unused `TextMateHighlighterRegistry.sanitizeGrammar`, `.patchHtmlGrammarForEmbeddedLanguages`, `.patchJavaScriptGrammarForFunctionCalls`, and `.patchCssGrammarForSelectors` test hooks, which were tied to that implementation.
 
 #### Added and fixed
 
+- Add TypeScript, TSX, and JSX syntax highlighting alongside HTML, CSS, JavaScript, and Python, all through the new in-house engine (`lib/highlighting/engine/`), which tokenizes incrementally so an edit only re-renders the lines it could plausibly have changed. Add `TextMateHighlighterRegistry.highlighterFor` for callers (such as `TextEditingControllerIDE`) that want to keep one incremental highlighter per document rather than re-tokenize from scratch on every call.
+- Fix `IncrementalHighlighter` reusing stale cached tokens when a single update changed more than one separate stretch of a document (e.g. a paste, or any caller that sets the full text in one go rather than one keystroke at a time), which could crash or silently mis-highlight everything after the first changed line.
+- Cache each line's rendered `TextSpan` and only rebuild the ones an edit actually re-tokenized, instead of rebuilding the whole document's spans on every keystroke; an edit deep in a large file now costs what the edit itself changed, not the file's size.
 - Add `EditorSyntaxTheme.atomOneDark` and `copyWith` for building custom palettes.
 - Preserve transparency in custom syntax colors, including colors with identical RGB values and different alpha.
 - Update the active-line highlight independently of document layout on cursor movement; cache horizontal width measurements until content or typography changes.

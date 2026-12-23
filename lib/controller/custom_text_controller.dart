@@ -1,18 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:phone_ide/editor/editor_syntax_theme.dart';
+import 'package:phone_ide/highlighting/engine/incremental_highlighter.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
 
 class TextEditingControllerIDE extends TextEditingController {
   TextEditingControllerIDE({
     Key? key,
     this.font,
-    this.language = 'HTML',
+    String language = 'HTML',
     EditorSyntaxTheme? syntaxTheme,
-  }) : _syntaxTheme = syntaxTheme;
+  })  : _language = language,
+        _syntaxTheme = syntaxTheme;
 
-  String language;
+  String _language;
   final TextStyle? font;
   EditorSyntaxTheme? _syntaxTheme;
+  IncrementalHighlighter? _highlighter;
+  String? _highlighterLanguage;
+
+  String get language => _language;
+
+  set language(String value) {
+    if (_language == value) return;
+    _language = value;
+    notifyListeners();
+  }
 
   EditorSyntaxTheme? get syntaxTheme => _syntaxTheme;
 
@@ -28,12 +40,19 @@ class TextEditingControllerIDE extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final highlighted = TextMateHighlighterRegistry.instance.buildTextSpan(
-      text: text,
-      language: language,
-      style: style,
-      syntaxTheme: syntaxTheme,
-    );
+    // A new highlighter per distinct language keeps this region's own
+    // incremental cache from being thrown away by, or itself confusing, a
+    // highlighter for some other language the controller used earlier.
+    if (_highlighterLanguage != _language) {
+      _highlighter = TextMateHighlighterRegistry.instance.highlighterFor(_language);
+      _highlighterLanguage = _language;
+    }
+    final highlighted = _highlighter?.buildTextSpan(
+          text,
+          style: style,
+          syntaxTheme: syntaxTheme,
+        ) ??
+        TextSpan(style: style, text: text);
     if (!withComposing ||
         !value.isComposingRangeValid ||
         value.composing.isCollapsed) {
