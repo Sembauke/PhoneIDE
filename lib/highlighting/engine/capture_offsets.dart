@@ -91,44 +91,106 @@ class GroupSpan {
   final int end;
 }
 
-/// Finds where each participating capture group in [match] starts and
-/// ends, using [parentOf] (from [computeGroupParents], computed once for
-/// the pattern that produced [match]) to search each group's captured text
-/// only within its parent's own span, in document order among siblings.
-/// This resolves correctly even when two sibling groups capture identical
-/// text, as long as the grammar doesn't nest a group inside another that
-/// opens later in the pattern but matches earlier in the input (not
-/// possible for a regex's own capture groups).
-Map<int, GroupSpan> resolveGroupOffsets(Match match, Map<int, int> parentOf) {
-  final childrenOf = <int, List<int>>{};
-  for (final entry in parentOf.entries) {
-    childrenOf.putIfAbsent(entry.value, () => []).add(entry.key);
-  }
-  for (final children in childrenOf.values) {
-    children.sort();
-  }
-
+/// Finds where each participating capture group in [match] starts and ends.
+///
+/// Searching for a group's text within its parent's span (see [parentOf], from
+/// [computeGroupParents]), after its earlier siblings, is enough when it is
+/// there only once. When it isn't, as for the `]` that closes `[a[].b]`, the
+/// pattern is matched once more in a form that tells.
+Map<int, GroupSpan> resolveGroupOffsets(RegExpMatch match, Map<int, int> parentOf) {
   final input = match.input;
-  final result = <int, GroupSpan>{};
+  final result = <int, GroupSpan>{0: GroupSpan(match.start, match.end)};
+  // How far each group's children have been found.
+  final cursors = <int, int>{0: match.start};
 
-  void resolve(int groupIndex, int rangeStart, int rangeEnd) {
-    var cursor = rangeStart;
-    for (final child in childrenOf[groupIndex] ?? const <int>[]) {
-      final text = match.group(child);
-      if (text == null) continue;
-      if (text.isEmpty) {
-        result[child] = GroupSpan(cursor, cursor);
-        continue;
+  // A group always has a higher number than its parent and earlier siblings.
+  for (var group = 1; group <= parentOf.length; group++) {
+    final text = match.group(group);
+    final parent = parentOf[group]!;
+    final within = result[parent];
+    if (text == null || within == null) continue;
+    final cursor = cursors[parent]!;
+    var start = cursor;
+    if (text.isNotEmpty) {
+      start = input.indexOf(text, cursor);
+      if (start == -1 || start + text.length > within.end) continue;
+      final another = input.indexOf(text, start + 1);
+      if (another != -1 && another + text.length <= within.end) {
+        return _locateGroups(match, parentOf.length) ?? result;
       }
-      final foundStart = input.indexOf(text, cursor);
-      if (foundStart == -1 || foundStart + text.length > rangeEnd) continue;
-      final foundEnd = foundStart + text.length;
-      result[child] = GroupSpan(foundStart, foundEnd);
-      resolve(child, foundStart, foundEnd);
-      cursor = foundEnd;
     }
+    final end = start + text.length;
+    result[group] = GroupSpan(start, end);
+    cursors[parent] = end;
+    cursors[group] = start;
   }
-
-  resolve(0, match.start, match.end);
   return result;
 }
+
+final _locating = Expando<RegExp>();
+
+/// Matches again with a pattern in which every group also captures all of the
+/// text that follows its start, so that its length tells where that is.
+Map<int, GroupSpan>? _locateGroups(RegExpMatch match, int groups) {
+  final pattern = match.pattern;
+  final locating = _locating[pattern] ??= RegExp(
+    _addPositions(pattern.pattern),
+    caseSensitive: pattern.isCaseSensitive,
+    unicode: pattern.isUnicode,
+  );
+  final input = match.input;
+  final again = locating.matchAsPrefix(input, match.start);
+  if (again == null) return null;
+  final result = <int, GroupSpan>{0: GroupSpan(match.start, match.end)};
+  for (var group = 1; group <= groups; group++) {
+    final text = again.group(group * 2 - 1);
+    final rest = again.group(group * 2);
+    if (text == null || rest == null) continue;
+    final start = input.length - rest.length;
+    if (start < match.start || start + text.length > match.end) continue;
+    result[group] = GroupSpan(start, start + text.length);
+  }
+  return result;
+}
+
+/// Turns every capturing group `(x)` into `((?=([^]*))x)`, so that group n
+/// becomes group 2n-1, followed by one that holds the rest of the text.
+String _addPositions(String pattern) {
+  final out = StringBuffer();
+  var inClass = false;
+  for (var i = 0; i < pattern.length; i++) {
+    final char = pattern[i];
+    if (char == '\\' && i + 1 < pattern.length) {
+      final reference =
+          inClass ? null : _backreference.matchAsPrefix(pattern, i);
+      if (reference != null) {
+        out.write('(?:\\${int.parse(reference[1]!) * 2 - 1})');
+        i += reference[0]!.length - 1;
+      } else {
+        out.write(char);
+        out.write(pattern[++i]);
+      }
+      continue;
+    }
+    out.write(char);
+    if (inClass) {
+      if (char == ']') inClass = false;
+    } else if (char == '[') {
+      inClass = true;
+    } else if (char == '(') {
+      if (!pattern.startsWith('?', i + 1)) {
+        out.write('(?=([^]*))');
+      } else {
+        final name = _groupName.matchAsPrefix(pattern, i);
+        if (name != null) {
+          out.write('${name[0]!.substring(1)}(?=([^]*))');
+          i += name[0]!.length - 1;
+        }
+      }
+    }
+  }
+  return out.toString();
+}
+
+final _backreference = RegExp(r'\\([1-9][0-9]*)');
+final _groupName = RegExp(r'\(\?<[A-Za-z_]\w*>');

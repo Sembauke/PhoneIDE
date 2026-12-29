@@ -53,6 +53,7 @@ class CompiledBeginEnd extends CompiledLeaf {
     required this.staticEndPattern,
     required this.endAnchor,
     required this.endPatternSource,
+    required this.endPatternSourceAtAnchor,
     required this.endCaseSensitive,
     required this.endUnicode,
     required this.beginCaptures,
@@ -70,13 +71,16 @@ class CompiledBeginEnd extends CompiledLeaf {
   /// Null means the tokenizer must resolve it per-occurrence from
   /// [endPatternSource] and that occurrence's `begin` match instead, via
   /// [resolveBackreferencedPattern]; [endAnchor] applies either way.
-  final RegExp? staticEndPattern;
+  final AnchoredPattern? staticEndPattern;
   final SearchAnchor endAnchor;
 
   /// [BeginEndRule.endPattern] with its `(?i)`/`(?x)` flags and `\G`
   /// already resolved away (see `free_spacing.dart`/`search_anchor.dart`),
   /// ready for `\N` backreference substitution.
   final String endPatternSource;
+
+  /// The same for where `\G` holds, if [endAnchor] is [SearchAnchor.mixed].
+  final String? endPatternSourceAtAnchor;
 
   /// Whether [endPatternSource] (and any per-occurrence pattern resolved
   /// from it) should compile case-sensitively.
@@ -106,9 +110,10 @@ class CompiledBeginEnd extends CompiledLeaf {
 }
 
 class _FlagsAndAnchor {
-  const _FlagsAndAnchor(
-      this.source, this.anchor, this.caseSensitive, this.unicode);
+  const _FlagsAndAnchor(this.source, this.sourceAtAnchor, this.anchor,
+      this.caseSensitive, this.unicode);
   final String source;
+  final String? sourceAtAnchor;
   final SearchAnchor anchor;
   final bool caseSensitive;
   final bool unicode;
@@ -167,12 +172,17 @@ class CompiledGrammar {
   /// never used standalone) doesn't pay to compile twice.
   late final List<CompiledLeaf> topLevel = _flatten(_grammar.patterns, _grammar);
 
-  RegExp? _compile(_FlagsAndAnchor analyzed) {
-    final pattern = analyzed.source;
+  /// This grammar's own injections. They apply to a whole document in this
+  /// grammar, but not where another grammar includes it.
+  late final List<(Injection, List<CompiledLeaf>)> injections = [
+    for (final injection in _grammar.injections)
+      (injection, _flatten(injection.patterns, injection)),
+  ];
+
+  RegExp? _compile(String pattern, _FlagsAndAnchor analyzed) {
     try {
       return RegExp(
         pattern,
-        multiLine: true,
         caseSensitive: analyzed.caseSensitive,
         unicode: analyzed.unicode,
       );
@@ -187,7 +197,13 @@ class CompiledGrammar {
   }
 
   AnchoredPattern _compileAnchored(_FlagsAndAnchor analyzed) {
-    return AnchoredPattern(_compile(analyzed), analyzed.anchor);
+    final sourceAtAnchor = analyzed.sourceAtAnchor;
+    return AnchoredPattern(
+      _compile(analyzed.source, analyzed),
+      analyzed.anchor,
+      regexAtAnchor:
+          sourceAtAnchor == null ? null : _compile(sourceAtAnchor, analyzed),
+    );
   }
 
   /// Resolves a raw TextMate pattern's `(?i)`/`(?x)` flags (see
@@ -200,6 +216,7 @@ class CompiledGrammar {
     final anchorAnalyzed = analyzeSearchAnchor(normalized.source);
     return _FlagsAndAnchor(
       anchorAnalyzed.source,
+      anchorAnalyzed.sourceAtAnchor,
       anchorAnalyzed.anchor,
       normalized.caseSensitive,
       normalized.unicode,
@@ -265,9 +282,10 @@ class CompiledGrammar {
           CompiledBeginEnd(
             rule: rule,
             beginPattern: _compileAnchored(beginAnalyzed),
-            staticEndPattern: needsDynamicEnd ? null : _compile(endAnalyzed),
+            staticEndPattern: needsDynamicEnd ? null : _compileAnchored(endAnalyzed),
             endAnchor: endAnalyzed.anchor,
             endPatternSource: endAnalyzed.source,
+            endPatternSourceAtAnchor: endAnalyzed.sourceAtAnchor,
             endCaseSensitive: endAnalyzed.caseSensitive,
             endUnicode: endAnalyzed.unicode,
             beginCaptures: _compileCaptures(rule.beginCaptures),
@@ -318,7 +336,9 @@ class CompiledGrammar {
     if (target == scopeName) {
       return _flatten(_grammar.patterns, _grammar, visiting: visiting);
     }
-    final other = _repository.byScopeName(target);
+    final hash = target.indexOf('#');
+    final other = _repository
+        .byScopeName(hash == -1 ? target : target.substring(0, hash));
     if (other == null) {
       _logFailureOnce(
         'include:$target',
@@ -327,6 +347,11 @@ class CompiledGrammar {
       );
       return const [];
     }
-    return other.topLevel;
+    if (hash == -1) return other.topLevel;
+    final name = target.substring(hash + 1);
+    return other._compileInclude(
+      IncludeRule(target: '#$name', repository: other._grammar.repository),
+      Set.identity(),
+    );
   }
 }

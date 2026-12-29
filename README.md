@@ -85,6 +85,14 @@ EditorOptions(
     operator: Color(0xFF5E5470),
     punctuation: Color(0xFF5E5470),
     variable: Color(0xFF2B2140),
+    invalid: Color(0xFFB00020),
+    property: Color(0xFF1F6FD1), // Optional, CSS property names.
+    selector: Color(0xFF8B3FD9), // Optional, CSS selectors.
+    controlKeyword: Color(0xFFC2185B), // Optional, `if`, `return`, `@media`.
+    constant: Color(0xFF00695C), // Optional, names declared with `const`.
+    regexp: Color(0xFFB93D0A), // Optional.
+    escape: Color(0xFFB93D0A), // Optional, `\n` in a string.
+    tagPunctuation: Color(0xFF5E5470), // Optional, `<` and `>` around tags.
   ),
 );
 ```

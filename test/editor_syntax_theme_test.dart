@@ -69,6 +69,228 @@ void main() {
     expect(_styleAt(span, code.indexOf('# comment')).color, theme.comment);
   });
 
+  test('every kind of CSS property name has the property color', () async {
+    final registry = TextMateHighlighterRegistry.createForTests();
+    await registry.initialize();
+    const theme = EditorSyntaxTheme.everforestDark;
+    const code = '.a {\n  --main: red;\n  margin: 0;\n'
+        '  -webkit-appearance: none;\n  width: var(--space);\n}\n'
+        '@media (max-width: 9px) {}';
+    final span = registry.buildTextSpan(
+      text: code,
+      language: 'css',
+      syntaxTheme: theme,
+    );
+    for (final name in [
+      '--main',
+      'margin',
+      '-webkit-appearance',
+      'width',
+      '--space',
+      'max-width',
+    ]) {
+      final start = code.indexOf(name);
+      for (var i = start; i < start + name.length; i++) {
+        expect(_styleAt(span, i).color, theme.property, reason: name);
+      }
+    }
+    expect(_styleAt(span, code.indexOf(':')).color, theme.foreground);
+  });
+
+  group('code is grouped into colors as in VS Code', () {
+    final registry = TextMateHighlighterRegistry.createForTests();
+    setUpAll(registry.initialize);
+    final theme = _theme(0xFF101000).copyWith(
+      property: const Color(0xFF00000E),
+      selector: const Color(0xFF00000F),
+      controlKeyword: const Color(0xFF000010),
+      constant: const Color(0xFF000011),
+      regexp: const Color(0xFF000012),
+      escape: const Color(0xFF000013),
+      tagPunctuation: const Color(0xFF000014),
+    );
+
+    /// Checks the whole of the first occurrence of each key.
+    void expectColors(
+        String language, String code, Map<String, Color> expected) {
+      final span = registry.buildTextSpan(
+        text: code,
+        language: language,
+        syntaxTheme: theme,
+      );
+      for (final MapEntry(:key, :value) in expected.entries) {
+        final start = code.indexOf(key);
+        for (var i = start; i < start + key.length; i++) {
+          expect(_styleAt(span, i).color, value, reason: '$key in $code');
+        }
+      }
+    }
+
+    test('CSS', () {
+      expectColors('css', 'h2, .card:hover, #title::before {}', {
+        'h2': theme.selector,
+        ',': theme.foreground,
+        '.card:hover': theme.selector,
+        '#title::before': theme.selector,
+      });
+      expectColors('css', 'a:not([href="x"]) > b {}', {
+        ':not': theme.selector,
+        '(': theme.punctuation,
+        '[': theme.punctuation,
+        'href': theme.attribute,
+        '"x"': theme.string,
+        '>': theme.operator,
+      });
+      expectColors('css', 'a { margin: 0 auto 1.5rem 10%; color: #0a0a23 }', {
+        'auto': theme.string,
+        '1.5rem': theme.number,
+        '10%': theme.number,
+        '#0a0a23': theme.string,
+      });
+      expectColors(
+          'css', 'a { width: calc(1px); font-family: Arial !important }', {
+        'calc': theme.function,
+        'Arial': theme.string,
+        '!important': theme.keyword,
+      });
+      expectColors('css', '@media screen {}', {
+        '@media': theme.controlKeyword,
+        'screen': theme.string,
+      });
+      expectColors('css', '@keyframes spin {}', {
+        '@keyframes': theme.controlKeyword,
+        'spin': theme.variable,
+      });
+    });
+
+    test('JavaScript, TypeScript and JSX', () {
+      for (final language in ['js', 'ts', 'tsx', 'jsx']) {
+        expectColors(
+            language, r'const user = new Error(`a ${this.b}\n`, null, 4);', {
+          'const': theme.keyword,
+          'user': theme.constant,
+          '=': theme.operator,
+          'new': theme.keyword,
+          'Error': theme.function,
+          r'${': theme.keyword,
+          'this': theme.keyword,
+          r'\n': theme.escape,
+          'null': theme.keyword,
+          '4': theme.number,
+        });
+        expectColors(language, 'if (a) { return Object.keys({ b: /c+/ }); }', {
+          'if': theme.controlKeyword,
+          'a': theme.variable,
+          'return': theme.controlKeyword,
+          'Object': theme.variable,
+          'keys': theme.function,
+          'b': theme.variable,
+          '/c': theme.regexp,
+          '+': theme.escape,
+        });
+      }
+      expectColors('ts', 'interface User { name: string }', {
+        'interface': theme.keyword,
+        'User': theme.type,
+        'name': theme.variable,
+        'string': theme.type,
+      });
+      expectColors('jsx', 'const a = <p className="b"><Card /></p>;', {
+        '<': theme.tagPunctuation,
+        'className': theme.attribute,
+        '"b"': theme.string,
+        'Card': theme.type,
+      });
+    });
+
+    test('Python', () {
+      expectColors('python', 'def add(self, step=None):\n  return len(step)', {
+        'def': theme.keyword,
+        'add': theme.function,
+        'step': theme.variable,
+        'None': theme.keyword,
+        'return': theme.controlKeyword,
+        'len': theme.function,
+      });
+      expectColors('python', 'class Dog(Animal):\n  x = greet(int("1"))', {
+        'class': theme.keyword,
+        'Dog': theme.type,
+        'Animal': theme.type,
+        // VS Code needs its Python extension for this one.
+        'x': theme.variable,
+        // Nothing here says what this is.
+        'greet': theme.foreground,
+        'int': theme.type,
+      });
+    });
+
+    test('HTML', () {
+      expectColors('html', '<p class="a">b &amp; c</p>', {
+        '<': theme.tagPunctuation,
+        'p': theme.tag,
+        'class': theme.attribute,
+        '"a"': theme.string,
+        '>': theme.tagPunctuation,
+        'b': theme.foreground,
+        '&amp;': theme.keyword,
+      });
+      // An unknown or half-typed tag is not an error, but a stray `<` is.
+      expectColors('html', '<foo>', {'foo': theme.tag});
+      expectColors('html', '</di', {'di': theme.tag});
+      expectColors('html', 'a < b', {'<': theme.invalid});
+      expectColors('html', '<!-- a < b -->', {'a < b': theme.comment});
+      const script = '<script>\na < b\n</script>';
+      final span = registry.buildTextSpan(
+          text: script, language: 'html', syntaxTheme: theme);
+      expect(_styleAt(span, script.indexOf(' < ') + 1).color, theme.operator);
+    });
+
+    test('names with letters outside ASCII', () {
+      for (final language in ['js', 'ts', 'tsx', 'jsx']) {
+        expectColors(language, 'let número = été(名前.длина);', {
+          'número': theme.variable,
+          'été': theme.function,
+          '名前': theme.variable,
+          'длина': theme.variable,
+        });
+      }
+      expectColors('python', 'def été(prénom, 値): pass\nintérieur = 1', {
+        'été': theme.function,
+        'prénom': theme.variable,
+        '値': theme.variable,
+        // Not the built-in `int` followed by something else.
+        'intérieur': theme.variable,
+      });
+    });
+  });
+
+  test('the newer colors come from other colors unless given', () {
+    final theme = _theme(0xFF101000);
+    expect(theme.property, theme.variable);
+    expect(theme.selector, theme.tag);
+    expect(theme.controlKeyword, theme.keyword);
+    expect(theme.constant, theme.type);
+    expect(theme.regexp, theme.string);
+    expect(theme.escape, theme.operator);
+    expect(theme.tagPunctuation, theme.punctuation);
+    for (final other in [
+      theme.copyWith(selector: const Color(0xFF00FF00)),
+      theme.copyWith(controlKeyword: const Color(0xFF00FF00)),
+      theme.copyWith(constant: const Color(0xFF00FF00)),
+      theme.copyWith(regexp: const Color(0xFF00FF00)),
+      theme.copyWith(escape: const Color(0xFF00FF00)),
+      theme.copyWith(tagPunctuation: const Color(0xFF00FF00)),
+    ]) {
+      expect(other, isNot(theme));
+    }
+    final changed = theme.copyWith(property: const Color(0xFF00FF00));
+    expect(changed.property, const Color(0xFF00FF00));
+    expect(changed.variable, theme.variable);
+    expect(changed, isNot(theme));
+    expect(changed.copyWith(property: theme.property), theme);
+    expect(changed.copyWith(property: theme.property).hashCode, theme.hashCode);
+  });
+
   test('custom token colors retain independent alpha with identical RGB',
       () async {
     final registry = TextMateHighlighterRegistry.createForTests();
@@ -88,6 +310,11 @@ void main() {
       punctuation: rgb.withValues(alpha: .2),
       variable: rgb,
       invalid: rgb.withValues(alpha: .15),
+      property: rgb.withValues(alpha: .25),
+      selector: rgb.withValues(alpha: .35),
+      controlKeyword: rgb.withValues(alpha: .45),
+      constant: rgb.withValues(alpha: .55),
+      tagPunctuation: rgb.withValues(alpha: .65),
     );
     const html = '<div class="box">text</div>\n'
         '<script>const value = 42; console.log("hello"); // comment\n</script>\n'
@@ -105,10 +332,14 @@ void main() {
       'box': theme.string,
       'const': theme.keyword,
       '42': theme.number,
-      'log': theme.operator,
+      'value': theme.constant,
+      '<': theme.tagPunctuation,
+      'console': theme.variable,
+      'log': theme.function,
       '// comment': theme.comment,
-      '.menu': theme.attribute,
-      'color': theme.foreground,
+      '.menu': theme.selector,
+      'red': theme.string,
+      'color': theme.property,
       '(': theme.punctuation,
     }.entries) {
       expect(_styleAt(span, html.indexOf(entry.key)).color, entry.value,
@@ -121,8 +352,8 @@ void main() {
       syntaxTheme: theme,
     );
     expect(py.toPlainText(), python);
-    expect(_styleAt(py, 0).color, theme.keyword);
-    expect(_styleAt(py, python.indexOf('self')).color, theme.type);
+    expect(_styleAt(py, 0).color, theme.controlKeyword);
+    expect(_styleAt(py, python.indexOf('self')).color, theme.keyword);
     expect(_styleAt(py, python.indexOf('==')).color, theme.operator);
     expect(_styleAt(py, python.indexOf('3')).color, theme.number);
     expect(_styleAt(py, python.indexOf('hello')).color, theme.string);

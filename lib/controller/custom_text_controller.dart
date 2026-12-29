@@ -14,6 +14,12 @@ class TextEditingControllerIDE extends TextEditingController {
 
   String _language;
   int? indentTabWidth;
+
+  /// The lines above and below this text, if it is part of a longer document.
+  /// Only used to know what the names in Python code stand for. Takes effect
+  /// the next time the text is built.
+  String? textBefore;
+  String? textAfter;
   final TextStyle? font;
   EditorSyntaxTheme? _syntaxTheme;
   IncrementalHighlighter? _highlighter;
@@ -48,6 +54,9 @@ class TextEditingControllerIDE extends TextEditingController {
       _highlighter = TextMateHighlighterRegistry.instance.highlighterFor(_language);
       _highlighterLanguage = _language;
     }
+    _highlighter
+      ?..textBefore = textBefore
+      ..textAfter = textAfter;
     final highlighted = _highlighter?.buildTextSpan(
           text,
           style: style,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phone_ide/highlighting/engine/compiled_grammar.dart';
 import 'package:phone_ide/highlighting/engine/language_registry.dart';
 import 'package:phone_ide/highlighting/engine/search_anchor.dart';
 import 'package:phone_ide/highlighting/engine/tokenizer.dart';
@@ -98,20 +99,43 @@ void main() {
         'function',
         'storage.type.function.js'
       ),
-      ('javascript', 'function foo', 'function', 'storage.type.js'),
+      ('javascript', 'function foo', 'function', 'storage.type.function.js'),
+      ('javascript', 'function foo', 'foo', 'entity.name.function.js'),
       (
         'javascript',
         'class A { static count = 0; }',
         'static',
-        'storage.type.js'
+        'storage.modifier.js'
       ),
       ('javascript', 'fetch(url);', 'fetch', 'entity.name.function.js'),
-      ('javascript', 'console.log(x);', 'log', 'support.function.js'),
+      ('javascript', 'console.log(x);', 'log', 'entity.name.function.js'),
+      ('javascript', 'console.log(x);', 'console', 'variable.other.object.js'),
+      ('javascript', 'fetch(url);', 'url', 'variable.other.readwrite.js'),
+      ('javascript', 'const a = 1;', 'a =', 'variable.other.constant.js'),
+      ('javascript', 'let b = 1;', 'b =', 'variable.other.readwrite.js'),
+      (
+        'javascript',
+        'const greet = function(name) {',
+        'greet',
+        'entity.name.function.js'
+      ),
+      (
+        'javascript',
+        'const greet = function(name) {',
+        'name',
+        'variable.parameter.js'
+      ),
+      (
+        'html',
+        '<script>console.log(x)</script>',
+        'console',
+        'variable.other.object.js'
+      ),
       (
         'javascript',
         r'const s = `a ${b + 1} c`;',
         '1',
-        'constant.numeric.js',
+        'constant.numeric.decimal.js',
       ),
       (
         'html',
@@ -129,7 +153,7 @@ void main() {
         'html',
         '<p onclick="go(1)">',
         '1',
-        'constant.numeric.js',
+        'constant.numeric.decimal.js',
       ),
     ]) {
       test('$language: $text in $code', () {
@@ -167,6 +191,31 @@ void main() {
     }
   });
 
+  group('unfinished code never hangs', () {
+    // Some rules open and close each other without consuming anything until
+    // the code they're waiting for is complete.
+    test('a closing style tag being typed', () {
+      final result = _tokenizeLines(
+          registry.grammarForLanguage('html')!, '<style>\na {}\n</style');
+      expect(result, hasLength(3));
+    });
+
+    for (final (language, code) in [
+      ..._samples,
+      ('html', '<style>\n.a { color: red }\n</style>\n<script>\nf()\n</script>'),
+      ('typescript', 'import { a } from "./b";\nexport type A<T> = { b: T }'),
+      ('javascript', 'import { a } from "./b";\nexport default () => <p>a</p>'),
+      ('css', '@media (min-width: 1px) {\n.a::before { content: "b" }\n}'),
+    ]) {
+      test('$language typed one character at a time: $code', () {
+        final grammar = registry.grammarForLanguage(language)!;
+        for (var length = 1; length <= code.length; length++) {
+          _tokenizeLines(grammar, code.substring(0, length));
+        }
+      });
+    }
+  });
+
   test('tokens never split a surrogate pair', () {
     const lines = ['`<<édiv=>', 'é', '<🎉"/di<:\${v:>v>fo"(>🎉', '🎉🎉 <🎉>'];
     for (final language in LanguageRegistry.supportedLanguages) {
@@ -182,6 +231,17 @@ void main() {
       }
     }
   });
+}
+
+List<List<Token>> _tokenizeLines(CompiledGrammar grammar, String code) {
+  var state = TokenizerState.empty;
+  final lines = <List<Token>>[];
+  for (final line in code.split('\n')) {
+    final result = tokenizeLine(grammar, line, state);
+    state = result.endState;
+    lines.add(result.tokens);
+  }
+  return lines;
 }
 
 const _samples = [

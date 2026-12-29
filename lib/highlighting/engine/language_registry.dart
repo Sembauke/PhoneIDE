@@ -1,6 +1,5 @@
 /// Loads this package's bundled TextMate grammars (`assets/grammars/*.json`,
-/// converted from the upstream `.tmLanguage`/`.plist` sources listed in
-/// `assets/grammars/ATTRIBUTION.md`) and compiles them once into
+/// from the upstream sources listed in `assets/grammars/ATTRIBUTION.md`) and compiles them once into
 /// [CompiledGrammar]s, resolving cross-grammar includes like HTML's
 /// embedded `source.css`/`source.js` against each other. Adding a new
 /// language means adding its JSON here and one line to [_grammarAssets]/
@@ -14,7 +13,6 @@ import 'package:flutter/services.dart';
 
 import 'compiled_grammar.dart';
 import 'grammar.dart';
-import 'javascript_function_calls.dart';
 
 typedef LanguageRegistryLogger = void Function(String message);
 
@@ -23,17 +21,19 @@ typedef LanguageRegistryLogger = void Function(String message);
 /// strict syntactic superset of JSX (see ATTRIBUTION.md), and there is no
 /// standalone JSX grammar in the same upstream family as the TypeScript one
 /// this project otherwise uses.
-const _javascriptAsset = 'assets/grammars/javascript.json';
-
 const Map<String, String> _grammarAssets = {
-  'html': 'assets/grammars/html.json',
+  'html': 'assets/grammars/html_derivative.json',
   'css': 'assets/grammars/css.json',
-  'javascript': _javascriptAsset,
+  'javascript': 'assets/grammars/javascript.json',
   'python': 'assets/grammars/python.json',
   'typescript': 'assets/grammars/typescript.json',
   'tsx': 'assets/grammars/tsx.json',
   'jsx': 'assets/grammars/tsx.json',
 };
+
+/// Grammars that are only used by the ones above: `html_derivative.json` is a
+/// few rules on top of `html.json`.
+const List<String> _includedGrammarAssets = ['assets/grammars/html.json'];
 
 const Map<String, String> _languageAliases = {
   'html': 'html',
@@ -97,7 +97,10 @@ class LanguageRegistry implements GrammarRepository {
         _byLanguage[entry.key] = await compiled;
       }
 
-      for (final compiled in _byLanguage.values) {
+      final included = [
+        for (final path in _includedGrammarAssets) await _loadAndCompile(path),
+      ];
+      for (final compiled in [..._byLanguage.values, ...included]) {
         _byScopeName[compiled.scopeName] = compiled;
       }
 
@@ -114,10 +117,7 @@ class LanguageRegistry implements GrammarRepository {
   }
 
   Future<CompiledGrammar> _loadAndCompile(String assetPath) async {
-    var json = jsonDecode(await _loadAssetString(assetPath)) as Map<String, Object?>;
-    if (assetPath == _javascriptAsset) {
-      json = patchJavaScriptFunctionCalls(json);
-    }
+    final json = jsonDecode(await _loadAssetString(assetPath)) as Map<String, Object?>;
     final grammar = Grammar.fromJson(json);
     return CompiledGrammar.compile(grammar, this, logger: _logger);
   }

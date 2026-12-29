@@ -269,6 +269,20 @@ class EditorState extends State<Editor> {
         emptyInner: _emptyInner,
         separators: _regionSeparators,
       );
+
+  /// Lets each region know what is around it, so that a function defined in
+  /// one is colored as a function in the others.
+  void _shareSurroundings(_EditorDocument document) {
+    final texts = [for (final region in document.regions) region.text];
+    for (final (index, region) in document.regions.indexed) {
+      _controller(region.position)
+        ..textBefore = index == 0 ? null : texts.take(index).join('\n')
+        ..textAfter = index + 1 == texts.length
+            ? null
+            : texts.skip(index + 1).join('\n');
+    }
+  }
+
   String get _sourceText => _currentDocument.sourceText;
   int _lineCount(RegionPosition position) =>
       _currentDocument.region(position).lineCount;
@@ -694,6 +708,7 @@ class EditorState extends State<Editor> {
         math.max(options.linebarWidth, numberWidth + _gutterPadding);
     final contentWidth = _widthCache.measure(document, style, scaler,
         tabWidth: _isPython ? _pythonOptions.effectiveTabWidth : null);
+    if (_isPython) _shareSurroundings(document);
     final pythonModel = _currentPythonModel;
     final guides = options.showIndentGuides && pythonModel == null
         ? _indentGuideCache.measure(

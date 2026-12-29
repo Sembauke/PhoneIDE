@@ -16,6 +16,7 @@ library;
 import 'backreferences.dart';
 import 'capture_offsets.dart';
 import 'compiled_grammar.dart';
+import 'grammar.dart';
 import 'search_anchor.dart';
 
 /// A safety net against a pathological (or malformed) grammar whose rules
@@ -37,18 +38,19 @@ class Token {
 class Frame {
   const Frame({
     required this.leaf,
-    required this.endRegex,
+    required this.endPattern,
     required this.endPatternKey,
     required this.scopeName,
     required this.contentScopeName,
     required this.anchorPosition,
+    required this.enterPosition,
   });
 
   final CompiledBeginEnd leaf;
-  final RegExp? endRegex;
+  final AnchoredPattern? endPattern;
 
   /// The resolved `end` pattern's source text, used for [Frame] equality
-  /// instead of [endRegex] itself: two [RegExp]s compiled from identical
+  /// instead of [endPattern] itself: two [RegExp]s compiled from identical
   /// source are different objects, but should be treated as the same state.
   final String endPatternKey;
   final String? scopeName;
@@ -62,13 +64,19 @@ class Frame {
   /// use at the top of [tokenizeLine].
   final int? anchorPosition;
 
-  Frame _withAnchorPosition(int? anchorPosition) => Frame(
+  /// Where the scan was when this region was entered, to notice rules that
+  /// keep opening and closing each other there. Null on later lines, like
+  /// [anchorPosition].
+  final int? enterPosition;
+
+  Frame _carriedOver() => Frame(
         leaf: leaf,
-        endRegex: endRegex,
+        endPattern: endPattern,
         endPatternKey: endPatternKey,
         scopeName: scopeName,
         contentScopeName: contentScopeName,
-        anchorPosition: anchorPosition,
+        anchorPosition: null,
+        enterPosition: null,
       );
 
   @override
@@ -128,7 +136,7 @@ LineTokenizeResult tokenizeLine(
   // that line's coordinates, which can't mean anything on this one.
   final frames = [
     for (final frame in startState.frames)
-      frame.anchorPosition == null ? frame : frame._withAnchorPosition(null),
+      frame.enterPosition == null ? frame : frame._carriedOver(),
   ];
 
   // Grammars routinely use a literal `\n` (or `$`) in an `end` pattern to
@@ -141,7 +149,7 @@ LineTokenizeResult tokenizeLine(
   // token back to the text that's actually there, after the loop.
   final realLength = line.length;
   final tokens = <Token>[];
-  _Scanner('$line\n', tokens).scan(
+  _Scanner('$line\n', tokens, grammar.injections).scan(
     start: 0,
     end: realLength,
     rootCandidates: grammar.topLevel,
@@ -173,10 +181,11 @@ const _maxCaptureDepth = 8;
 /// Scans one line, or the part of one that a capture with patterns of its
 /// own covers, appending to [tokens].
 class _Scanner {
-  _Scanner(this.text, this.tokens, {this.captureDepth = 0});
+  _Scanner(this.text, this.tokens, this.injections, {this.captureDepth = 0});
 
   final String text;
   final List<Token> tokens;
+  final List<(Injection, List<CompiledLeaf>)> injections;
   final int captureDepth;
 
   /// The last search made with each pattern. Where a pattern next matches
@@ -186,11 +195,15 @@ class _Scanner {
   /// with every pattern that isn't in it: quadratic in the line's length.
   final Map<RegExp, RegExpMatch?> _searches = Map.identity();
 
-  RegExpMatch? _search(
-      RegExp? regex, SearchAnchor anchor, int pos, int? anchorPosition) {
+  RegExpMatch? _search(AnchoredPattern pattern, int pos, int? anchorPosition) {
+    final AnchoredPattern(:regex, :anchor, :regexAtAnchor) = pattern;
     if (regex == null) return null;
     if (anchor == SearchAnchor.exactPosition) {
       return searchAnchored(regex, anchor, text, pos, anchorPosition);
+    }
+    if (regexAtAnchor != null && pos == anchorPosition) {
+      final match = regexAtAnchor.matchAsPrefix(text, pos);
+      if (match != null) return match as RegExpMatch;
     }
     final cached = _searches[regex];
     if (cached == null) {
@@ -224,13 +237,7 @@ class _Scanner {
     while (pos <= end) {
       final enclosingScopes = currentScopes();
       final activeFrame = frames.isEmpty ? null : frames.last;
-      final found = _findEarliestMatch(
-        pos,
-        activeFrame == null ? rootCandidates : activeFrame.leaf.nested,
-        activeFrame?.endRegex,
-        activeFrame?.leaf.endAnchor ?? SearchAnchor.none,
-        activeFrame?.anchorPosition,
-      );
+      final found = _findNext(pos, end, activeFrame, rootCandidates, enclosingScopes);
 
       if (found == null) {
         if (pos < end) tokens.add(Token(pos, end, enclosingScopes));
@@ -243,11 +250,17 @@ class _Scanner {
       final matchEnd = codePointBoundary(text, found.match.end);
 
       if (found.isEnd) {
-        // A zero-width `end` (a lookahead, as CSS's selector/property regions
-        // use to stop without consuming what follows) can't loop forever
-        // here even without forcing `pos` forward: popping shrinks the
-        // frame stack, so this can only repeat a bounded number of times.
         final frame = frames.removeLast();
+        // A zero-width `end` (a lookahead, as CSS's selector/property regions
+        // use to stop without consuming what follows) is fine, unless the
+        // region was also entered right here: the same rules would then open
+        // and close it forever. Half-typed code does reach that. Give up on
+        // the rest of the line, as VS Code's engine does.
+        if (matchEnd == pos && frame.enterPosition == pos) {
+          frames.add(frame);
+          if (pos < end) tokens.add(Token(pos, end, enclosingScopes));
+          break;
+        }
         _emitCaptures(
           found.match,
           frame.scopeName,
@@ -260,7 +273,7 @@ class _Scanner {
         final leaf = found.leaf as CompiledMatch;
         _emitCaptures(
           found.match,
-          leaf.rule.scopeName,
+          _resolveName(leaf.rule.scopeName, found.match),
           leaf.captures,
           leaf.groupParents,
           enclosingScopes,
@@ -284,58 +297,111 @@ class _Scanner {
           enclosingScopes,
         );
 
-        final RegExp? endRegex;
+        final AnchoredPattern? endPattern;
         final String endPatternKey;
         if (leaf.staticEndPattern != null) {
-          endRegex = leaf.staticEndPattern;
+          endPattern = leaf.staticEndPattern;
           endPatternKey = leaf.endPatternSource;
         } else {
           endPatternKey =
               substituteBackreferences(leaf.endPatternSource, found.match);
-          endRegex = resolveBackreferencedPattern(
-            leaf.endPatternSource,
-            found.match,
-            caseSensitive: leaf.endCaseSensitive,
-            unicode: leaf.endUnicode,
+          RegExp? resolve(String source) => resolveBackreferencedPattern(
+                source,
+                found.match,
+                caseSensitive: leaf.endCaseSensitive,
+                unicode: leaf.endUnicode,
+              );
+          final atAnchor = leaf.endPatternSourceAtAnchor;
+          endPattern = AnchoredPattern(
+            resolve(leaf.endPatternSource),
+            leaf.endAnchor,
+            regexAtAnchor: atAnchor == null ? null : resolve(atAnchor),
           );
         }
         // A zero-width `begin` (CSS again: selectors/properties start with a
         // lookahead) is fine on its own, since the pushed frame's own nested
         // patterns take over next iteration under a different context. Only
-        // a grammar whose rules can enter each other with no width at all,
-        // forever, needs stopping: cap the depth rather than forcing `pos`
-        // forward, which would otherwise skip real content (the bug this
-        // comment is guarding against was exactly that).
-        if (frames.length >= _maxFrameDepth) {
+        // rules that enter each other with no width at all, forever, need
+        // stopping, rather than forcing `pos` forward, which would otherwise
+        // skip real content.
+        if (frames.length >= _maxFrameDepth ||
+            (matchEnd == pos && _isOpenAt(pos, leaf, frames))) {
           if (matchEnd < end) tokens.add(Token(matchEnd, end, enclosingScopes));
           break;
         }
         frames.add(Frame(
           leaf: leaf,
-          endRegex: endRegex,
+          endPattern: endPattern,
           endPatternKey: endPatternKey,
           scopeName: resolvedScopeName,
           contentScopeName: resolvedContentScopeName,
           anchorPosition: matchEnd,
+          enterPosition: pos,
         ));
         pos = matchEnd;
       }
     }
+
+    // A match can take the line break with it, as the `.` in `x = 3.` does in
+    // Python (`(\.)\s*`). What is open may still end right there.
+    if (captureDepth > 0 || pos != text.length) return;
+    while (frames.isNotEmpty) {
+      final Frame(:endPattern, :anchorPosition, :enterPosition) = frames.last;
+      if (endPattern == null || enterPosition == pos) return;
+      if (_search(endPattern, pos, anchorPosition) == null) return;
+      frames.removeLast();
+    }
+  }
+
+  /// Whether [leaf] is already open among the regions entered at [pos].
+  static bool _isOpenAt(int pos, CompiledBeginEnd leaf, List<Frame> frames) {
+    for (final frame in frames.reversed) {
+      if (frame.enterPosition != pos) return false;
+      if (identical(frame.leaf, leaf)) return true;
+    }
+    return false;
+  }
+
+  /// The next match for what is open at [pos], or for an injection if that
+  /// has one before it.
+  _Found? _findNext(
+    int pos,
+    int end,
+    Frame? activeFrame,
+    List<CompiledLeaf> rootCandidates,
+    List<String> scopes,
+  ) {
+    final anchorPosition = activeFrame?.anchorPosition;
+    var found = _findEarliestMatch(
+      pos,
+      activeFrame == null ? rootCandidates : activeFrame.leaf.nested,
+      activeFrame?.endPattern,
+      anchorPosition,
+    );
+    for (final (injection, leaves) in injections) {
+      if (found != null && found.start == pos) break;
+      final injected = _findEarliestMatch(pos, leaves, null, anchorPosition);
+      if (injected != null &&
+          injected.start < (found?.start ?? end) &&
+          injection.appliesTo(scopes)) {
+        found = injected;
+      }
+    }
+    return found;
   }
 
   _Found? _findEarliestMatch(
     int pos,
     List<CompiledLeaf> candidates,
-    RegExp? endPattern,
-    SearchAnchor endAnchor,
+    AnchoredPattern? endPattern,
     int? anchorPosition,
   ) {
     RegExpMatch? bestMatch;
     CompiledLeaf? bestLeaf;
     var bestIsEnd = false;
 
-    void consider(RegExp? pattern, SearchAnchor anchor, CompiledLeaf? leaf, bool isEnd) {
-      final match = _search(pattern, anchor, pos, anchorPosition);
+    void consider(AnchoredPattern pattern, CompiledLeaf? leaf, bool isEnd) {
+      final match = _search(pattern, pos, anchorPosition);
       if (match == null) return;
       final current = bestMatch;
       if (current == null ||
@@ -347,7 +413,7 @@ class _Scanner {
       }
     }
 
-    consider(endPattern, endAnchor, null, true);
+    if (endPattern != null) consider(endPattern, null, true);
     for (final leaf in candidates) {
       // Nothing can match earlier than the scan position itself, and (per
       // consider's own tie-break rule) a later non-end candidate tying at
@@ -363,9 +429,9 @@ class _Scanner {
       if (bestMatch != null && bestMatch!.start == pos) break;
       switch (leaf) {
         case CompiledMatch(:final pattern):
-          consider(pattern.regex, pattern.anchor, leaf, false);
+          consider(pattern, leaf, false);
         case CompiledBeginEnd(:final beginPattern):
-          consider(beginPattern.regex, beginPattern.anchor, leaf, false);
+          consider(beginPattern, leaf, false);
       }
     }
 
@@ -400,7 +466,7 @@ class _Scanner {
 
     final rootScopes = [
       ...baseScopes,
-      ..._scopeParts(captures[0]?.scopeName),
+      ..._scopeParts(_resolveName(captures[0]?.scopeName, match)),
     ];
     if (_scanCapture(captures[0], match.start, match.end, rootScopes)) return;
 
@@ -438,15 +504,15 @@ class _Scanner {
         tokens.add(Token(pos, span.start, stack.last.scopes));
         pos = span.start;
       }
-      final childScopes = [
-        ...stack.last.scopes,
-        ..._scopeParts(span.capture.scopeName),
-      ];
-      if (_scanCapture(span.capture, span.start, span.end, childScopes)) {
+      final name = _scopeParts(_resolveName(span.capture.scopeName, match));
+      // As in VS Code, what a capture's own patterns find doesn't get the
+      // scopes of the captures around it.
+      if (_scanCapture(
+          span.capture, span.start, span.end, [...baseScopes, ...name])) {
         pos = span.end;
         continue;
       }
-      stack.add((end: span.end, scopes: childScopes));
+      stack.add((end: span.end, scopes: [...stack.last.scopes, ...name]));
     }
     while (stack.length > 1) {
       final closed = stack.removeLast();
@@ -467,7 +533,9 @@ class _Scanner {
     }
     // Text after the capture is cut off so no pattern can match past its end;
     // text before it stays, for lookbehinds.
-    _Scanner(text.substring(0, end), tokens, captureDepth: captureDepth + 1).scan(
+    _Scanner(text.substring(0, end), tokens, injections,
+            captureDepth: captureDepth + 1)
+        .scan(
       start: start,
       end: end,
       rootCandidates: capture.nested,

@@ -1,14 +1,12 @@
 {
-  "fileTypes": [
-    "html",
-    "htm",
-    "shtml",
-    "xhtml",
-    "inc",
-    "tmpl",
-    "tpl"
+  "information_for_contributors": [
+    "This file has been converted from https://github.com/textmate/html.tmbundle/blob/master/Syntaxes/HTML.plist",
+    "If you want to provide a fix or improvement, please create a pull request against the original repository.",
+    "Once accepted there, we are happy to receive an update request."
   ],
-  "firstLineMatch": "<(?i:(!DOCTYPE\\s*)?html)",
+  "version": "https://github.com/textmate/html.tmbundle/commit/0c3d5ee54de3a993f747f54186b73a4d2d3c44a2",
+  "name": "HTML",
+  "scopeName": "text.html.basic",
   "injections": {
     "R:text.html - (comment.block, text.html meta.embedded, meta.tag.*.*.html, meta.tag.*.*.*.html, meta.tag.*.*.*.*.html)": {
       "comment": "Uses R: to ensure this matches after any other injections.",
@@ -20,8 +18,6 @@
       ]
     }
   },
-  "keyEquivalent": "^~H",
-  "name": "HTML",
   "patterns": [
     {
       "include": "#xml-processing"
@@ -1789,7 +1785,7 @@
                   "name": "punctuation.definition.tag.begin.html"
                 },
                 "2": {
-                  "name": "source.css"
+                  "name": "source.css-ignored-vscode"
                 },
                 "3": {
                   "name": "entity.name.tag.html"
@@ -1896,7 +1892,7 @@
                           "name": "punctuation.definition.tag.begin.html"
                         },
                         "2": {
-                          "name": "source.js"
+                          "name": "source.js-ignored-vscode"
                         }
                       },
                       "patterns": [
@@ -2643,7 +2639,5 @@
         }
       ]
     }
-  },
-  "scopeName": "text.html.basic",
-  "uuid": "17994EC8-6B1D-11D9-AC3A-000D93589AF6"
+  }
 }

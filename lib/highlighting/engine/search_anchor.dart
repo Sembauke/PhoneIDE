@@ -20,7 +20,8 @@
 ///
 /// Dart's [RegExp] has no equivalent, and silently parses `\G` as the
 /// literal letter `G`. Rather than leave that footgun in place, this
-/// models the two shapes above explicitly and resolves them against the
+/// models the two shapes above explicitly, and any other use of `\G` (CSS's
+/// `(?:\G|^)`, say) with a pair of patterns, and resolves them against the
 /// enclosing region's own anchor position; `compiled_grammar.dart`
 /// classifies each pattern once, `tokenizer.dart` tracks the anchor
 /// position per open region and resolves matches against it.
@@ -40,17 +41,26 @@ enum SearchAnchor {
   /// A `(?!\G)` (optionally followed by more pattern): can match anywhere
   /// after the current position, but never exactly at it.
   excludingPosition,
+
+  /// Any other use of `\G`, such as one alternative of several. These need two
+  /// compiled patterns: one that's right exactly at the anchor position, where
+  /// `\G` holds, and one that's right everywhere else, where it doesn't.
+  mixed,
 }
 
 class AnalyzedPattern {
-  const AnalyzedPattern(this.anchor, this.source);
+  const AnalyzedPattern(this.anchor, this.source, {this.sourceAtAnchor});
 
   final SearchAnchor anchor;
 
   /// [source] with every literal `\G` removed, since by the point
   /// [anchor] is resolved it has already been accounted for positionally;
-  /// left in place it would compile as the literal letter "G".
+  /// left in place it would compile as the literal letter "G". For
+  /// [SearchAnchor.mixed], what the pattern means where `\G` doesn't hold.
   final String source;
+
+  /// For [SearchAnchor.mixed], what the pattern means where `\G` holds.
+  final String? sourceAtAnchor;
 }
 
 final _freeSpacingPrefix = RegExp(r'^\(\?x\)\s*');
@@ -67,15 +77,10 @@ final _wrappedG = RegExp(r'\(\?[=!]\\G\)');
 
 /// Classifies [pattern]'s use of `\G`, if any.
 ///
-/// Only the two shapes documented on [SearchAnchor] are resolved
-/// precisely; a `\G` embedded more deeply in a larger alternation (one
-/// real case among these six grammars, in a Python docstring end pattern
-/// with other, non-`\G` ways to match) falls back to [SearchAnchor.none]
-/// with `\G` simply removed, i.e. treated as always satisfied at whatever
-/// position is being tried. That is a safe, narrow loss of precision (it
-/// can only make such a branch of the pattern fire slightly more eagerly,
-/// never force a position-independent zero-width match the way leaving
-/// `\G` as literal "G" would), not a correctness hazard.
+/// A `\G` that isn't one of the two simple shapes is resolved by compiling
+/// the pattern twice, with `\G` replaced by something that never matches and
+/// by something that always does. That is exact as long as `\G` is tested
+/// where the match starts, which holds for every use in these grammars.
 AnalyzedPattern analyzeSearchAnchor(String pattern) {
   if (!pattern.contains(_literalG)) {
     return AnalyzedPattern(SearchAnchor.none, pattern);
@@ -83,27 +88,59 @@ AnalyzedPattern analyzeSearchAnchor(String pattern) {
 
   final core = pattern.replaceFirst(_freeSpacingPrefix, '').trimLeft();
 
-  if (core.startsWith('(?!')) {
-    return AnalyzedPattern(
-      SearchAnchor.excludingPosition,
-      pattern.replaceAll(_wrappedG, '').replaceAll(_literalG, ''),
-    );
+  if (!_hasTopLevelAlternation(core)) {
+    if (core.startsWith(r'(?!\G)')) {
+      return AnalyzedPattern(
+        SearchAnchor.excludingPosition,
+        pattern.replaceAll(_wrappedG, '').replaceAll(_literalG, ''),
+      );
+    }
+    if (core.replaceFirst(_leadingLookbehinds, '').startsWith(r'\G')) {
+      return AnalyzedPattern(
+          SearchAnchor.exactPosition, pattern.replaceAll(_literalG, ''));
+    }
   }
 
-  final afterLookbehinds = core.replaceFirst(_leadingLookbehinds, '');
-  if (afterLookbehinds.startsWith(r'\G')) {
-    return AnalyzedPattern(SearchAnchor.exactPosition, pattern.replaceAll(_literalG, ''));
-  }
+  return AnalyzedPattern(
+    SearchAnchor.mixed,
+    pattern.replaceAll(_literalG, '(?!)'),
+    sourceAtAnchor: pattern.replaceAll(_literalG, '(?:)'),
+  );
+}
 
-  return AnalyzedPattern(SearchAnchor.none, pattern.replaceAll(_literalG, ''));
+/// Whether [pattern] has a `|` outside every group and character class, so
+/// that its first alternative doesn't speak for the whole of it.
+bool _hasTopLevelAlternation(String pattern) {
+  var depth = 0;
+  var inClass = false;
+  for (var i = 0; i < pattern.length; i++) {
+    final char = pattern[i];
+    if (char == '\\') {
+      i++;
+    } else if (inClass) {
+      if (char == ']') inClass = false;
+    } else if (char == '[') {
+      inClass = true;
+    } else if (char == '(') {
+      depth++;
+    } else if (char == ')') {
+      depth--;
+    } else if (char == '|' && depth == 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// A compiled pattern together with how to search it, per
 /// [analyzeSearchAnchor].
 class AnchoredPattern {
-  const AnchoredPattern(this.regex, this.anchor);
+  const AnchoredPattern(this.regex, this.anchor, {this.regexAtAnchor});
 
   final RegExp? regex;
+
+  /// For [SearchAnchor.mixed]; see [AnalyzedPattern.sourceAtAnchor].
+  final RegExp? regexAtAnchor;
   final SearchAnchor anchor;
 }
 
@@ -146,6 +183,8 @@ RegExpMatch? searchAnchored(
       // actual implementation returns the same RegExpMatch firstMatch and
       // allMatches do.
       return regex.matchAsPrefix(line, pos) as RegExpMatch?;
+    // The anchor position itself is [AnchoredPattern.regexAtAnchor]'s to match.
+    case SearchAnchor.mixed:
     case SearchAnchor.excludingPosition:
       final start = (anchorPosition != null && pos == anchorPosition)
           ? codePointBoundary(line, pos + 1)

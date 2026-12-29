@@ -4,14 +4,24 @@
 
 - Replace the `syntax_highlight`-based highlighter with an in-house TextMate grammar engine. Removed the `syntax_highlight` dependency and the now-unused `TextMateHighlighterRegistry.sanitizeGrammar`, `.patchHtmlGrammarForEmbeddedLanguages`, `.patchJavaScriptGrammarForFunctionCalls`, and `.patchCssGrammarForSelectors` test hooks, which were tied to that implementation.
 - Removed `EditorSyntaxTheme.atomOneDark`. The default theme, used when `syntaxTheme` is omitted, is now `EditorSyntaxTheme.everforestDark`'s soft green palette; pass an explicit `EditorSyntaxTheme` (or build one with `.copyWith`) for different colors.
-- `EditorSyntaxTheme` has a new required `invalid` color, for deprecated or illegal syntax such as a non-standard CSS color name. Themes built with the constructor must supply it; those built with `.copyWith` need no change.
+- `EditorSyntaxTheme` has a new required `invalid` color, for deprecated or illegal syntax such as an unclosed CSS string. Themes built with the constructor must supply it; those built with `.copyWith` need no change.
 
 #### Added and fixed
 
 - Add TypeScript, TSX, and JSX syntax highlighting alongside HTML, CSS, JavaScript, and Python, all through the new engine (`lib/highlighting/engine/`).
 - Highlight incrementally: an edit re-tokenizes and re-renders only the lines it could have changed, rather than the whole document. Add `TextMateHighlighterRegistry.highlighterFor` for callers that keep one incremental highlighter per document.
+- Highlight every language with the same grammars as VS Code. In CSS, `flex`, `grid`, `var()`, custom properties and other modern syntax are now recognized; in JavaScript, variables, parameters and properties are.
+- Color Python names by what they are: functions, classes, modules, variables, parameters and constants, also where they are used rather than defined, and across the regions of one file. The editor reads this from the open file itself, without a language server. A name that the file doesn't explain, such as one from `import *`, keeps the grammar's color.
+- Recognize names with letters outside ASCII, such as `café` and `名前`.
 - Highlight `${...}` inside JavaScript template literals, and JavaScript inside HTML `on...` attributes.
-- Group scopes into colors the way the real "One Dark Pro" VS Code theme's own rules do (see `assets/grammars/ATTRIBUTION.md`).
+- Group code into colors the way VS Code's default theme does, with seven new, optional `EditorSyntaxTheme` colors. Themes that don't set one use another of their colors instead:
+  - `property`, for CSS property names (`color`, `--main`): `variable`.
+  - `selector`, for CSS selectors (`h2`, `.card`): `tag`.
+  - `controlKeyword`, for `if`, `return`, `import` and `@media`: `keyword`.
+  - `constant`, for names declared with `const`: `type`.
+  - `regexp`, for regular expressions: `string`.
+  - `escape`, for escapes such as `\n`: `operator`.
+  - `tagPunctuation`, for the `<` and `>` around tags: `punctuation`.
 - Add `EditorSyntaxTheme.everforestDark`, a soft green palette taken from the real "Everforest Dark" theme (see `assets/grammars/ATTRIBUTION.md`).
 - `EditorState.undo()` and `.redo()` now work in every language, acting on whichever region is currently focused. They previously did nothing outside Python.
 

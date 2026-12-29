@@ -75,18 +75,15 @@ h1 { color: red; }
       final ifSpan = leaves.firstWhere((leaf) => leaf.text.contains('if'));
       final commentSpan =
           leaves.firstWhere((leaf) => leaf.text.contains('// hello'));
-      // A built-in call like console.log reads as support.function.js, not
-      // the more specific entity.name.function.js a user-defined function
-      // gets, so it's colored differently (see scope_theme.dart).
-      final builtinFunctionSpan =
+      final callSpan =
           leaves.firstWhere((leaf) => leaf.text.contains('log'));
       final cssPropertySpan =
           leaves.firstWhere((leaf) => leaf.text.contains('color'));
 
       expect(ifSpan.style.color, const Color(0xFFE67E80));
       expect(commentSpan.style.color, const Color(0xFF859289));
-      expect(builtinFunctionSpan.style.color, const Color(0xFFE69875));
-      expect(cssPropertySpan.style.color, const Color(0xFFD3C6AA));
+      expect(callSpan.style.color, const Color(0xFFA7C080));
+      expect(cssPropertySpan.style.color, const Color(0xFF83C092));
     });
 
     test(
@@ -108,8 +105,8 @@ h1 { color: red; }
     });
 
     test(
-        'highlights a percentage value and a non-standard color name as '
-        'their own real-theme colors, not as plain text or a keyword',
+        'highlights a percentage value in one color, and an '
+        'extended color name like any other color name',
         () async {
       final registry = TextMateHighlighterRegistry.createForTests();
       await registry.initialize();
@@ -126,14 +123,12 @@ h1 { color: red; }
       );
 
       final leaves = _flattenTextSpans(span);
-      final number = leaves.firstWhere((leaf) => leaf.text == '80');
-      final unit = leaves.firstWhere((leaf) => leaf.text == '%');
-      final nonStandardColor =
+      final number = leaves.firstWhere((leaf) => leaf.text == '80%');
+      final extendedColor =
           leaves.firstWhere((leaf) => leaf.text.contains('burlywood'));
 
       expect(number.style.color, const Color(0xFFD699B6));
-      expect(unit.style.color, const Color(0xFFE69875));
-      expect(nonStandardColor.style.color, const Color(0xFFDA6362));
+      expect(extendedColor.style.color, const Color(0xFFDBBC7F));
     });
 
     test('highlights css selectors with selector color', () async {
@@ -161,7 +156,7 @@ body {
           leaves.firstWhere((leaf) => leaf.text.contains('.menu'));
 
       expect(bodySelector.style.color, const Color(0xFFE69875));
-      expect(menuSelector.style.color, const Color(0xFFDBBC7F));
+      expect(menuSelector.style.color, const Color(0xFFE69875));
     });
   });
 }

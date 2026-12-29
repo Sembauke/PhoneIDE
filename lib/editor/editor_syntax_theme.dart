@@ -17,19 +17,28 @@ class EditorSyntaxTheme {
     required this.punctuation,
     required this.variable,
     required this.invalid,
-  });
+    Color? property,
+    Color? selector,
+    Color? controlKeyword,
+    Color? constant,
+    Color? regexp,
+    Color? escape,
+    Color? tagPunctuation,
+  })  : property = property ?? variable,
+        selector = selector ?? tag,
+        controlKeyword = controlKeyword ?? keyword,
+        constant = constant ?? type,
+        regexp = regexp ?? string,
+        escape = escape ?? operator,
+        tagPunctuation = tagPunctuation ?? punctuation;
 
   /// Everforest Dark, a soft, nature-toned green palette, and this editor's
   /// default theme. Each color is the real "Everforest Dark" theme's own
   /// color for the scope that most centrally defines this field (e.g. [tag]
-  /// from its color for `entity.name.tag`), reusing `scope_theme.dart`'s
-  /// existing scope-to-field rules rather than rederiving them, since those
-  /// rules group scopes by where the real "One Dark Pro" VS Code theme
-  /// happened to agree on a color (see `scope_theme.dart`), and Everforest
-  /// does not always draw the same lines. Where the two disagree, a field
-  /// can carry scopes Everforest itself would have colored differently (for
-  /// example, [tag] also covers a few DOM/JS built-in names that Everforest
-  /// leaves as plain foreground text).
+  /// from its color for `entity.name.tag`). Which scopes share a field follows
+  /// VS Code's default theme (see `scope_theme.dart`), and Everforest does not
+  /// always draw the same lines, so a field can carry scopes Everforest itself
+  /// would have colored differently.
   static const everforestDark = EditorSyntaxTheme(
     foreground: Color(0xFFD3C6AA),
     comment: Color(0xFF859289),
@@ -44,6 +53,7 @@ class EditorSyntaxTheme {
     punctuation: Color(0xFFD3C6AA),
     variable: Color(0xFFE69875),
     invalid: Color(0xFFDA6362),
+    property: Color(0xFF83C092),
   );
 
   final Color foreground;
@@ -59,11 +69,38 @@ class EditorSyntaxTheme {
   final Color punctuation;
   final Color variable;
 
-  /// Deprecated or illegal syntax (e.g. a non-standard CSS color name, or
+  /// Deprecated or illegal syntax (e.g. an unclosed CSS string, or
   /// an unrecognized HTML entity) that the real theme this is based on
   /// deliberately colors apart from every ordinary category, rather than
   /// leaving it the same as valid code.
   final Color invalid;
+
+  /// CSS property names (`color`, `margin`, and custom ones like `--main`).
+  /// The same as [variable] unless given.
+  final Color property;
+
+  /// CSS selectors (`h2`, `.card`, `#title`, `:hover`). The same as [tag]
+  /// unless given.
+  final Color selector;
+
+  /// Keywords that steer the program, such as `if`, `return` and `import`, and
+  /// CSS at-rules such as `@media`. The same as [keyword] unless given.
+  final Color controlKeyword;
+
+  /// Names declared with `const` in JavaScript and TypeScript, and enum
+  /// members. The same as [type] unless given.
+  final Color constant;
+
+  /// Regular expressions. The same as [string] unless given.
+  final Color regexp;
+
+  /// Escapes in strings, such as `\n`, and in CSS. The same as [operator]
+  /// unless given.
+  final Color escape;
+
+  /// The `<`, `/` and `>` around HTML and JSX tags. The same as [punctuation]
+  /// unless given.
+  final Color tagPunctuation;
 
   EditorSyntaxTheme copyWith({
     Color? foreground,
@@ -79,6 +116,13 @@ class EditorSyntaxTheme {
     Color? punctuation,
     Color? variable,
     Color? invalid,
+    Color? property,
+    Color? selector,
+    Color? controlKeyword,
+    Color? constant,
+    Color? regexp,
+    Color? escape,
+    Color? tagPunctuation,
   }) =>
       EditorSyntaxTheme(
         foreground: foreground ?? this.foreground,
@@ -94,6 +138,13 @@ class EditorSyntaxTheme {
         punctuation: punctuation ?? this.punctuation,
         variable: variable ?? this.variable,
         invalid: invalid ?? this.invalid,
+        property: property ?? this.property,
+        selector: selector ?? this.selector,
+        controlKeyword: controlKeyword ?? this.controlKeyword,
+        constant: constant ?? this.constant,
+        regexp: regexp ?? this.regexp,
+        escape: escape ?? this.escape,
+        tagPunctuation: tagPunctuation ?? this.tagPunctuation,
       );
 
   @override
@@ -111,10 +162,17 @@ class EditorSyntaxTheme {
       operator == other.operator &&
       punctuation == other.punctuation &&
       variable == other.variable &&
-      invalid == other.invalid;
+      invalid == other.invalid &&
+      property == other.property &&
+      selector == other.selector &&
+      controlKeyword == other.controlKeyword &&
+      constant == other.constant &&
+      regexp == other.regexp &&
+      escape == other.escape &&
+      tagPunctuation == other.tagPunctuation;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         foreground,
         comment,
         keyword,
@@ -126,6 +184,14 @@ class EditorSyntaxTheme {
         attribute,
         operator,
         punctuation,
-        Object.hash(variable, invalid),
-      );
+        variable,
+        invalid,
+        property,
+        selector,
+        controlKeyword,
+        constant,
+        regexp,
+        escape,
+        tagPunctuation,
+      ]);
 }

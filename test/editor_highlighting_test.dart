@@ -32,7 +32,7 @@ void main() {
           code: 'body { color: red; }',
           tokens: {
             'body': const Color(0xFFE69875),
-            'red': const Color(0xFFD699B6)
+            'red': const Color(0xFFDBBC7F)
           },
         ),
         (

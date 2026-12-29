@@ -11,14 +11,23 @@
 /// owns its own), since the cache only make sense for a single, evolving
 /// document: unrelated text would simply invalidate the whole cache on the
 /// first call, which is correct but pointless.
+///
+/// Python gets one more step: `python_names.dart` reads the whole document to
+/// find out what each name in it stands for, which the grammar can't tell.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'compiled_grammar.dart';
+import 'python_names.dart';
 import 'scope_theme.dart';
 import 'tokenizer.dart';
 import '../../editor/editor_syntax_theme.dart';
+
+/// The names on a line: where each starts and ends, and the index of its
+/// [PythonNameKind], one after another.
+typedef _LineNames = List<int>;
 
 class IncrementalHighlighter {
   IncrementalHighlighter(this.grammar);
@@ -34,14 +43,25 @@ class IncrementalHighlighter {
   /// [_tokensByLine]: null marks a line whose span hasn't been built yet
   /// for the current theme, either because its tokens just changed (see
   /// [_update]) or because [_spansTheme] no longer matches (see
-  /// [buildTextSpan]). Rebuilding a span from already-known tokens is just
+  /// [buildTextSpan]). A line is also rebuilt when the [_LineNames] it was
+  /// built with have changed. Rebuilding a span from already-known tokens is just
   /// a handful of substring calls, far cheaper than tokenizing, but doing
   /// it for every line on every call was still the dominant cost for a
   /// small edit in a large document -- this cache is what makes rendering
   /// scale with what changed rather than with the document's total size.
-  List<TextSpan?> _spansByLine = const [];
+  List<(TextSpan, _LineNames)?> _spansByLine = const [];
   EditorSyntaxTheme? _spansTheme;
   TextSpan? _newlineSpan;
+
+  /// For a document that is edited in parts, the lines above and below this
+  /// one, or null if there are none. Python names that are defined there are
+  /// known here too.
+  String? textBefore;
+  String? textAfter;
+
+  late final bool _isPython = grammar.scopeName == 'source.python';
+  List<_LineNames> _namesByLine = const [];
+  (String?, String, String?)? _namesSource;
 
   /// How many lines the most recent [buildTextSpan] call actually ran
   /// through [tokenizeLine], rather than reusing from cache -- exposed so
@@ -65,18 +85,24 @@ class IncrementalHighlighter {
       // theme, so none of them are safe to reuse -- but the tokens that
       // drive them are theme-independent and still valid, so this rebuilds
       // every line's rendering without re-tokenizing any of them.
-      _spansByLine = List<TextSpan?>.filled(_lines.length, null);
+      _spansByLine = List.filled(_lines.length, null);
       _newlineSpan = TextSpan(text: '\n', style: TextStyle(color: theme.foreground));
       _spansTheme = theme;
     }
 
+    if (_isPython) _updateNames(text);
     for (var i = 0; i < _lines.length; i++) {
-      _spansByLine[i] ??= _buildLineSpan(_lines[i], _tokensByLine[i], theme);
+      final names = _isPython ? _namesByLine[i] : const <int>[];
+      final built = _spansByLine[i];
+      if (built == null || !listEquals(built.$2, names)) {
+        _spansByLine[i] =
+            (_buildLineSpan(_lines[i], _tokensByLine[i], names, theme), names);
+      }
     }
 
     final children = <TextSpan>[];
     for (var i = 0; i < _spansByLine.length; i++) {
-      children.add(_spansByLine[i]!);
+      children.add(_spansByLine[i]!.$1);
       if (i < _spansByLine.length - 1) children.add(_newlineSpan!);
     }
 
@@ -91,7 +117,10 @@ class IncrementalHighlighter {
   /// single document-wide pass, there's no neighboring line's text here to
   /// coalesce into, which costs a (deliberately -- see [_spansByLine]'s
   /// doc) separate, shared newline span between lines instead.
-  TextSpan _buildLineSpan(String line, List<Token> tokens, EditorSyntaxTheme theme) {
+  ///
+  /// What is known about a name in [names] goes before what the grammar says.
+  TextSpan _buildLineSpan(String line, List<Token> tokens, _LineNames names,
+      EditorSyntaxTheme theme) {
     final children = <TextSpan>[];
     Color? pendingColor;
     final pendingText = StringBuffer();
@@ -108,21 +137,73 @@ class IncrementalHighlighter {
       pendingText.write(chunk);
     }
 
+    var name = 0;
+    void appendRange(int start, int end, List<String> scopes) {
+      var at = start;
+      while (name < names.length && names[name] < end) {
+        final nameEnd = names[name + 1];
+        final color = colorForPythonName(
+            PythonNameKind.values[names[name + 2]], scopes, theme);
+        final from = names[name] > at ? names[name] : at;
+        final to = nameEnd < end ? nameEnd : end;
+        if (color != null && to > from) {
+          final before = line.substring(at, from);
+          append(before, colorForToken(before, scopes, theme));
+          append(line.substring(from, to), color);
+          at = to;
+        }
+        if (nameEnd > end) break;
+        name += 3;
+      }
+      final rest = line.substring(at, end);
+      append(rest, colorForToken(rest, scopes, theme));
+    }
+
     var cursor = 0;
     for (final token in tokens) {
-      if (token.start > cursor) {
-        append(line.substring(cursor, token.start), theme.foreground);
-      }
-      final tokenText = line.substring(token.start, token.end);
-      append(tokenText, colorForToken(tokenText, token.scopes, theme));
+      if (token.start > cursor) appendRange(cursor, token.start, const []);
+      appendRange(token.start, token.end, token.scopes);
       cursor = token.end;
     }
-    if (cursor < line.length) {
-      append(line.substring(cursor), theme.foreground);
-    }
+    if (cursor < line.length) appendRange(cursor, line.length, const []);
     flush();
 
     return TextSpan(children: children);
+  }
+
+  /// Looks up the names in [text], as part of the document around it.
+  void _updateNames(String text) {
+    final source = (textBefore, text, textAfter);
+    if (source == _namesSource) return;
+    _namesSource = source;
+
+    final before = textBefore == null ? '' : '$textBefore\n';
+    final after = textAfter == null ? '' : '\n$textAfter';
+    final names = pythonNames('$before$text$after');
+    final byLine = <_LineNames>[];
+    var next = 0;
+    var start = before.length;
+    while (next < names.length && names.starts[next] < start) {
+      next++;
+    }
+    for (final line in _lines) {
+      final end = start + line.length;
+      final first = next;
+      while (next < names.length && names.starts[next] < end) {
+        next++;
+      }
+      byLine.add(first == next
+          ? const []
+          : [
+              for (var i = first; i < next; i++) ...[
+                names.starts[i] - start,
+                names.ends[i] - start,
+                names.kinds[i].index,
+              ],
+            ]);
+      start = end + 1;
+    }
+    _namesByLine = byLine;
   }
 
   void _update(String text) {
@@ -167,7 +248,7 @@ class IncrementalHighlighter {
 
     final newTokens = <List<Token>>[..._tokensByLine.take(firstChanged)];
     final newEndStates = <TokenizerState>[..._endStatesByLine.take(firstChanged)];
-    final newSpans = <TextSpan?>[..._spansByLine.take(firstChanged)];
+    final newSpans = [..._spansByLine.take(firstChanged)];
     var state = firstChanged == 0 ? TokenizerState.empty : newEndStates[firstChanged - 1];
 
     linesRetokenized = 0;

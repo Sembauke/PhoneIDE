@@ -7,7 +7,8 @@
 library;
 
 final _backreference = RegExp(r'\\([1-9])');
-final _scopeInterpolation = RegExp(r'[$\\]([1-9])');
+final _scopeInterpolation =
+    RegExp(r'[$\\]([1-9])|\$\{([1-9]):/(downcase|upcase)\}');
 
 bool hasBackreference(String pattern) => _backreference.hasMatch(pattern);
 
@@ -36,7 +37,6 @@ RegExp? resolveBackreferencedPattern(
   try {
     return RegExp(
       substituteBackreferences(pattern, groups),
-      multiLine: true,
       caseSensitive: caseSensitive,
       unicode: unicode,
     );
@@ -51,11 +51,18 @@ bool hasScopeInterpolation(String? scopeName) =>
 /// Substitutes each `$N`/`\N` in [scopeName] with the literal text [groups]
 /// captured for group N, for grammars whose rule produces a different scope
 /// name per occurrence (e.g. one tag-matching rule naming its scope after
-/// the specific tag it matched).
+/// the specific tag it matched). `${N:/downcase}` and `${N:/upcase}` do the
+/// same with the text's case changed, as CSS does for units: both `10px` and
+/// `10PX` are `keyword.other.unit.px.css`.
 String resolveScopeInterpolation(String scopeName, Match groups) {
   return scopeName.replaceAllMapped(_scopeInterpolation, (match) {
-    final index = int.parse(match.group(1)!);
+    final index = int.parse((match.group(1) ?? match.group(2))!);
     if (index > groups.groupCount) return '';
-    return groups.group(index) ?? '';
+    final text = groups.group(index) ?? '';
+    return switch (match.group(3)) {
+      'downcase' => text.toLowerCase(),
+      'upcase' => text.toUpperCase(),
+      _ => text,
+    };
   });
 }

@@ -12,6 +12,7 @@ class Grammar {
     required this.scopeName,
     required this.patterns,
     required this.repository,
+    this.injections = const [],
     this.name,
   });
 
@@ -22,6 +23,12 @@ class Grammar {
       scopeName: json['scopeName'] as String? ?? '',
       patterns: _patterns(json['patterns'], repository),
       repository: repository,
+      injections: [
+        if (json['injections'] case final Map injections)
+          for (final entry in injections.entries)
+            Injection.fromJson(entry.key as String,
+                (entry.value as Map).cast<String, Object?>(), repository),
+      ],
     );
   }
 
@@ -29,6 +36,41 @@ class Grammar {
   final String scopeName;
   final List<Rule> patterns;
   final RuleRepository repository;
+  final List<Injection> injections;
+}
+
+/// Patterns that apply anywhere in a document, whatever region is open, except
+/// inside an [excludedScopes] one, and only where nothing else matches first.
+/// HTML uses one to flag a stray `<`.
+class Injection {
+  const Injection({required this.excludedScopes, required this.patterns});
+
+  /// Reads the one form of selector the bundled grammars use:
+  /// `R:<the grammar's own scope> - (<scope>, <parent> <scope>, ...)`.
+  factory Injection.fromJson(
+    String selector,
+    Map<String, Object?> json,
+    RuleRepository repository,
+  ) {
+    final excluded = _injectionSelector.firstMatch(selector)?[1];
+    if (excluded == null) {
+      throw FormatException('Unsupported injection selector', selector);
+    }
+    return Injection(
+      excludedScopes: [
+        for (final path in excluded.split(',')) path.trim().split(' ').last,
+      ],
+      patterns: _patterns(json['patterns'], repository),
+    );
+  }
+
+  static final _injectionSelector = RegExp(r'^R:[\w.]+ - \(([^()]*)\)$');
+
+  final List<String> excludedScopes;
+  final List<Rule> patterns;
+
+  bool appliesTo(List<String> scopes) => !scopes.any((scope) => excludedScopes
+      .any((excluded) => scope == excluded || scope.startsWith('$excluded.')));
 }
 
 /// The named rules a `{"include": "#name"}` can refer to. A rule may declare
@@ -104,7 +146,8 @@ sealed class Rule {
 }
 
 /// `{"include": "#foo"}`, `{"include": "$self"}`, `{"include": "$base"}`, or
-/// `{"include": "source.js"}` (another grammar's `scopeName`).
+/// `{"include": "source.js"}` (another grammar's `scopeName`, optionally with
+/// the name of one of its rules: `text.html.basic#attribute`).
 class IncludeRule extends Rule {
   const IncludeRule({required this.target, required this.repository});
 
