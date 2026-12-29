@@ -53,8 +53,9 @@ JSX files correctly. `jsx` and `tsx` therefore both load `tsx.json` in
 
 `lib/highlighting/engine/` implements the subset of the TextMate grammar
 specification these six grammars actually use: `match`, `begin`/`end` regions
-with `captures`/`beginCaptures`/`endCaptures`, `contentName`, nested
-`patterns`, `include` (repository, `$self`, `$base`, and cross-grammar
+with `captures`/`beginCaptures`/`endCaptures` (including captures with
+`patterns` of their own), `contentName`, nested `patterns`, nested
+`repository` scopes, `include` (repository, `$self`, `$base`, and cross-grammar
 includes such as HTML's `source.css`/`source.js`), backreferences (`\1`-`\9`)
 in `end` patterns, and `$1`-`$9` interpolation in `name`/`contentName`. None
 of the six grammars use `while` rules, `applyEndPatternLast`, or TextMate
@@ -70,15 +71,16 @@ rely on into Dart-compatible equivalents before compiling: inline `(?i)`/
 and the scoped `(?ix:...)` form), atomic groups (`(?>...)`), the one
 possessive quantifier in use (`\s*+`), POSIX bracket expressions
 (`[:alnum:]` and similar, used well over 800 times across TypeScript and
-TSX), and the `\G` anchor (bound to the position its enclosing region's own
-`begin` match ended at, exactly as Oniguruma defines it, with two usage
-shapes: bare/lookbehind-prefixed `\G`, and the `(?!\G)` idiom many of these
-grammars use to mean "stop as soon as anything has been consumed"). A
-residual handful of patterns -- mainly a few HTML rules matching Unicode
-code points outside the Basic Multilingual Plane in custom-element tag
-names, and one Python docstring pattern whose `\G` usage nests too deeply
-for the anchor model above -- still fail to compile or lose anchor
-precision; the engine replaces each with a pattern that never matches (or,
-for the Python case, the same pattern with `\G` simply dropped) and logs it
-once, the same graceful-degradation approach used throughout the rest of
-the editor.
+TSX), Unicode property classes and code points (`\p{L}`, `\x{10000}`, compiled
+in Dart's Unicode mode), and the `\G` anchor (bound to the position its
+enclosing region's own `begin` match ended at, exactly as Oniguruma defines it,
+with two usage shapes: bare/lookbehind-prefixed `\G`, and the `(?!\G)` idiom
+many of these grammars use to mean "stop as soon as anything has been
+consumed"). One Python docstring pattern's `\G` usage nests too deeply for the
+anchor model above, so its `\G` is simply dropped. A pattern that still fails to
+compile is replaced with one that never matches and logged once, the same
+graceful-degradation approach used throughout the rest of the editor.
+
+`lib/highlighting/engine/javascript_function_calls.dart` corrects a few of the
+JavaScript grammar's scopes after loading it; `javascript.json` itself is
+unchanged.

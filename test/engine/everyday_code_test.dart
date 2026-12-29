@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phone_ide/highlighting/engine/language_registry.dart';
+import 'package:phone_ide/highlighting/engine/search_anchor.dart';
 import 'package:phone_ide/highlighting/engine/tokenizer.dart';
 import 'package:phone_ide/phone_ide.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -61,4 +62,135 @@ void main() {
       expect(find.byType(ErrorWidget), findsNothing);
     });
   });
+
+  test('every bundled pattern compiles', () async {
+    final logs = <String>[];
+    final registry = LanguageRegistry(logger: logs.add);
+    await registry.initialize();
+    for (final (language, code) in _samples) {
+      tokenizeLine(
+          registry.grammarForLanguage(language)!, code, TokenizerState.empty);
+    }
+    expect(logs.where((log) => log.contains('could not compile')), isEmpty);
+    expect(logs.where((log) => log.contains('no repository entry')), isEmpty);
+  });
+
+  group('scopes', () {
+    /// The innermost scope of the first occurrence of [text] in [code].
+    String? scopeOf(String language, String code, String text) {
+      final offset = code.indexOf(text);
+      final token = tokenize(language, code)
+          .firstWhere((t) => t.start <= offset && offset < t.end);
+      return token.scopes.isEmpty ? null : token.scopes.last;
+    }
+
+    for (final (language, code, text, scope) in [
+      (
+        'javascript',
+        'function add(a, b) {',
+        'function',
+        'storage.type.function.js'
+      ),
+      ('javascript', 'function add(a, b) {', 'add', 'entity.name.function.js'),
+      (
+        'javascript',
+        'async function run() {}',
+        'function',
+        'storage.type.function.js'
+      ),
+      ('javascript', 'function foo', 'function', 'storage.type.js'),
+      (
+        'javascript',
+        'class A { static count = 0; }',
+        'static',
+        'storage.type.js'
+      ),
+      ('javascript', 'fetch(url);', 'fetch', 'entity.name.function.js'),
+      ('javascript', 'console.log(x);', 'log', 'support.function.js'),
+      (
+        'javascript',
+        r'const s = `a ${b + 1} c`;',
+        '1',
+        'constant.numeric.js',
+      ),
+      (
+        'html',
+        '<svg viewBox="0 0 1 1"></svg>',
+        'viewBox',
+        'entity.other.attribute-name.html',
+      ),
+      (
+        'html',
+        '<svg><circle r="1"/></svg>',
+        'circle',
+        'entity.name.tag.html',
+      ),
+      (
+        'html',
+        '<p onclick="go(1)">',
+        '1',
+        'constant.numeric.js',
+      ),
+    ]) {
+      test('$language: $text in $code', () {
+        expect(scopeOf(language, code, text), scope);
+      });
+    }
+
+    test('class names are types', () {
+      const code = 'class Animal extends Base {';
+      expect(scopeOf('javascript', code, 'Animal'), startsWith('entity.name.'));
+      expect(scopeOf('javascript', code, 'Base'), startsWith('entity.other.'));
+    });
+
+    test('custom elements are not invalid', () {
+      const code = '<my-card class="a">x</my-card>';
+      expect(scopeOf('html', code, 'my-card'), isNot(startsWith('invalid')));
+    });
+  });
+
+  group('long lines', () {
+    for (final (language, code) in _samples) {
+      test('$language cost grows in step with length', () {
+        // Counting the characters searched, rather than timing it, keeps this from
+        // depending on how fast, or busy, the machine is.
+        int searched(int copies) {
+          debugSearchedCharacters = 0;
+          tokenize(language, code * copies);
+          return debugSearchedCharacters;
+        }
+
+        final short = searched(10);
+        final long = searched(100);
+        expect(long, lessThan(short * 15));
+      });
+    }
+  });
+
+  test('tokens never split a surrogate pair', () {
+    const lines = ['`<<édiv=>', 'é', '<🎉"/di<:\${v:>v>fo"(>🎉', '🎉🎉 <🎉>'];
+    for (final language in LanguageRegistry.supportedLanguages) {
+      final grammar = registry.grammarForLanguage(language)!;
+      var state = TokenizerState.empty;
+      for (final line in lines) {
+        final result = tokenizeLine(grammar, line, state);
+        state = result.endState;
+        for (final token in result.tokens) {
+          expect(line.codeUnitAt(token.start) & 0xFC00, isNot(0xDC00),
+              reason: '$language: $line');
+        }
+      }
+    }
+  });
 }
+
+const _samples = [
+  ('javascript', 'const a = foo(b, "c") + 1; if (a) { b.c(d); } '),
+  ('javascript', r'function f() { return `a ${b}`; } class A extends B {} '),
+  ('typescript', 'const a: number = foo(b, "c") + 1; if (a) { b.c(d); } '),
+  ('tsx', 'const a: number = foo(b, "c") + 1; if (a) { b.c(d); } '),
+  ('python', 'x = foo(a, "b") + [1, 2]; '),
+  ('css', '.a:hover { color: #fff; margin: 0 auto; } '),
+  ('html', '<div class="card"><p id="a">Hello &amp; bye</p></div>'),
+  ('html', '<svg viewBox="0 0 1 1"><circle r="1"/></svg>'),
+];
