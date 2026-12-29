@@ -1,3 +1,20 @@
+### 5.0.0 (unreleased)
+
+#### Breaking changes and migration
+
+- Replace the `syntax_highlight`-based highlighter with an in-house TextMate grammar engine. Removed the `syntax_highlight` dependency and the now-unused `TextMateHighlighterRegistry.sanitizeGrammar`, `.patchHtmlGrammarForEmbeddedLanguages`, `.patchJavaScriptGrammarForFunctionCalls`, and `.patchCssGrammarForSelectors` test hooks, which were tied to that implementation.
+- Removed `EditorSyntaxTheme.atomOneDark`. The default theme, used when `syntaxTheme` is omitted, is now `EditorSyntaxTheme.everforestDark`'s soft green palette; pass an explicit `EditorSyntaxTheme` (or build one with `.copyWith`) for different colors.
+- `EditorSyntaxTheme` has a new required `invalid` color, for deprecated or illegal syntax such as a non-standard CSS color name. Themes built with the constructor must supply it; those built with `.copyWith` need no change.
+
+#### Added and fixed
+
+- Add TypeScript, TSX, and JSX syntax highlighting alongside HTML, CSS, JavaScript, and Python, all through the new engine (`lib/highlighting/engine/`).
+- Highlight incrementally: an edit re-tokenizes and re-renders only the lines it could have changed, rather than the whole document. Add `TextMateHighlighterRegistry.highlighterFor` for callers that keep one incremental highlighter per document.
+- Highlight `${...}` inside JavaScript template literals, and JavaScript and CSS inside HTML `on...` and `style` attributes.
+- Group scopes into colors the way the real "One Dark Pro" VS Code theme's own rules do (see `assets/grammars/ATTRIBUTION.md`).
+- Add `EditorSyntaxTheme.everforestDark`, a soft green palette taken from the real "Everforest Dark" theme (see `assets/grammars/ATTRIBUTION.md`).
+- `EditorState.undo()` and `.redo()` now work in every language, acting on whichever region is currently focused. They previously did nothing outside Python.
+
 ### 4.1.0
 
 #### Added and fixed
@@ -34,20 +51,10 @@
 - Host `InputDecorationTheme` no longer styles code fields. Configure editor, region, caret, selection, and gutter colors through `EditorOptions` and `EditorRegionOptions` instead. The default gutter border remains `#888888`; set `linebarBorderColor` to customize or hide it.
 - Taps on unused editor space or the gutter now focus the main editable field. Focus changes no longer emit `onTextChange` or `editableRegion`; use `textfieldData` for focus/controller notifications and the text streams only for actual edits.
 - Read-only editors reject toolbar/controller text mutations as well as keyboard edits. To replace read-only content, rebuild with a new `defaultValue`.
-- Replace the `syntax_highlight`-based highlighter with an in-house TextMate grammar engine. Removed the `syntax_highlight` dependency and the now-unused `TextMateHighlighterRegistry.sanitizeGrammar`, `.patchHtmlGrammarForEmbeddedLanguages`, `.patchJavaScriptGrammarForFunctionCalls`, and `.patchCssGrammarForSelectors` test hooks, which were tied to that implementation.
-- Removed `EditorSyntaxTheme.atomOneDark`. The default theme, used when `syntaxTheme` is omitted, is now `EditorSyntaxTheme.everforestDark`'s soft green palette; pass an explicit `EditorSyntaxTheme` (or build one with `.copyWith`) for different colors.
 
 #### Added and fixed
 
-- Rebuild `scope_theme.dart`'s scope-to-color rules from the real "One Dark Pro" VS Code theme's own color data (see `assets/grammars/ATTRIBUTION.md`), so highlighting groups scopes the way that theme's own rules actually do rather than by approximation; add an `invalid` color for deprecated/illegal syntax (e.g. a non-standard CSS color name like `burlywood`), which the real theme colors apart from every other category.
-- Fix a tokenizer bug where a grammar rule naming more than one scope at once (space-separated in its `name`/`contentName`, as several Python, TypeScript, and TSX rules do) applied only the first as a single combined scope instead of each as its own entry in the scope stack, which could pick the wrong color for those tokens.
-- Fix the in-house highlighting engine loading no grammars, and silently falling back to plain text, when this package is used as a dependency rather than run as its own project (e.g. its own tests and example app) -- Flutter serves a dependency's bundled assets under a `packages/phone_ide/` prefix that the engine wasn't trying.
-- Add `EditorState.undo()` and `.redo()`, acting on whichever region is currently focused, backed by Flutter's `UndoHistoryController` per region. Export `TextFieldData` from `phone_ide.dart` so hosts can reference it directly.
-- Add TypeScript, TSX, and JSX syntax highlighting alongside HTML, CSS, JavaScript, and Python, all through the new in-house engine (`lib/highlighting/engine/`), which tokenizes incrementally so an edit only re-renders the lines it could plausibly have changed. Add `TextMateHighlighterRegistry.highlighterFor` for callers (such as `TextEditingControllerIDE`) that want to keep one incremental highlighter per document rather than re-tokenize from scratch on every call.
-- Fix `IncrementalHighlighter` reusing stale cached tokens when a single update changed more than one separate stretch of a document (e.g. a paste, or any caller that sets the full text in one go rather than one keystroke at a time), which could crash or silently mis-highlight everything after the first changed line.
-- Cache each line's rendered `TextSpan` and only rebuild the ones an edit actually re-tokenized, instead of rebuilding the whole document's spans on every keystroke; an edit deep in a large file now costs what the edit itself changed, not the file's size.
-- Add `EditorSyntaxTheme.copyWith` for building custom palettes.
-- Add `EditorSyntaxTheme.everforestDark`, a soft green palette taken from the real "Everforest Dark" theme (see `assets/grammars/ATTRIBUTION.md`), and make it the default theme used when `syntaxTheme` is omitted.
+- Add `EditorSyntaxTheme.atomOneDark` and `copyWith` for building custom palettes.
 - Preserve transparency in custom syntax colors, including colors with identical RGB values and different alpha.
 - Update the active-line highlight independently of document layout on cursor movement; cache horizontal width measurements until content or typography changes.
 - Preserve source line numbering around empty editable regions. Hide decorative gutter numbers from accessibility navigation.
