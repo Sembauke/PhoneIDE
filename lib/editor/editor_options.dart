@@ -89,7 +89,7 @@ class EditorOptions {
   /// Minimum gutter width. It grows to fit longer numbers and larger text.
   final double linebarWidth;
 
-  /// Null retains the original Atom One Dark syntax colors.
+  /// Null uses the default [EditorSyntaxTheme.everforestDark] colors.
   final EditorSyntaxTheme? syntaxTheme;
   final EditorRegionOptions? regionOptions;
   final bool takeFullHeight;

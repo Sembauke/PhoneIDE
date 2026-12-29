@@ -10,7 +10,7 @@
 
 - Add TypeScript, TSX, and JSX syntax highlighting alongside HTML, CSS, JavaScript, and Python, all through the new engine (`lib/highlighting/engine/`).
 - Highlight incrementally: an edit re-tokenizes and re-renders only the lines it could have changed, rather than the whole document. Add `TextMateHighlighterRegistry.highlighterFor` for callers that keep one incremental highlighter per document.
-- Highlight `${...}` inside JavaScript template literals, and JavaScript and CSS inside HTML `on...` and `style` attributes.
+- Highlight `${...}` inside JavaScript template literals, and JavaScript inside HTML `on...` attributes.
 - Group scopes into colors the way the real "One Dark Pro" VS Code theme's own rules do (see `assets/grammars/ATTRIBUTION.md`).
 - Add `EditorSyntaxTheme.everforestDark`, a soft green palette taken from the real "Everforest Dark" theme (see `assets/grammars/ATTRIBUTION.md`).
 - `EditorState.undo()` and `.redo()` now work in every language, acting on whichever region is currently focused. They previously did nothing outside Python.
