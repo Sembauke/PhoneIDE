@@ -9,12 +9,15 @@
 ///
 ///  * names the file defines: functions, classes, parameters, variables,
 ///    `for`, `with`, `except`, `match` and `:=` targets, type parameters;
-///  * a name that merely stands for something else (`area = compute_area`,
-///    `Point = namedtuple(...)`, `Number = int | float`);
+///  * another name for a type (`Pet = Dog`, `Point = namedtuple(...)`,
+///    `Names = list[str]`);
 ///  * imports from the standard library, using the list in
 ///    `python_library.dart`, and Python's built-ins;
 ///  * members of the file's own classes, through `self`, the class, or a
 ///    variable known to hold an instance.
+///
+/// The rules are those of VS Code's Python extension, also where they look odd:
+/// another name for a function is a variable, and so is a property.
 ///
 /// Where it can't know (other libraries, attributes of unknown objects), it
 /// goes by how the name is written and used: `np.zeros(3)` is a function
@@ -42,11 +45,15 @@ enum PythonNameKind {
   /// A variable, parameter or attribute.
   variable,
 
-  /// A variable written in capitals, or a member of an enum.
+  /// A variable written in capitals or marked `Final`, or a member of an enum.
   constant,
 
   /// The name in `f(name=value)`.
   argument,
+
+  /// Only in the list of the library: another name for a type, like
+  /// `threading.Lock`. A type when it is imported, else a variable.
+  alias,
 }
 
 /// The names in a file, in order. Offsets count from the start of the text.
@@ -200,8 +207,7 @@ class _Tokenizer {
   /// How many format specs there are around the current position.
   int _specs = 0;
 
-  int _code(int offset) =>
-      offset < text.length ? text.codeUnitAt(offset) : -1;
+  int _code(int offset) => offset < text.length ? text.codeUnitAt(offset) : -1;
 
   void run() {
     _startLine();
@@ -335,8 +341,8 @@ class _Tokenizer {
       _at++;
       if (_brackets.isNotEmpty) {
         if (known.isEmpty || field != null) return;
-        final first = _brackets
-            .indexWhere((open) => known.contains(tokens.start[open]));
+        final first =
+            _brackets.indexWhere((open) => known.contains(tokens.start[open]));
         if (first < 0 || !_startsStatement(_at, _brackets[first])) return;
         _closeAll(0);
       }
@@ -440,7 +446,13 @@ class _Tokenizer {
       case 0x2d when next == 0x3e: // ->
         type = _arrow;
         length = 2;
-      case 0x2b || 0x2d || 0x25 || 0x26 || 0x7c || 0x5e || 0x40: // + - % & | ^ @
+      case 0x2b ||
+            0x2d ||
+            0x25 ||
+            0x26 ||
+            0x7c ||
+            0x5e ||
+            0x40: // + - % & | ^ @
         if (c == 0x7c) type = _bar;
         if (next == 0x3d) {
           type = _augmented;
@@ -515,8 +527,8 @@ class _Tokenizer {
     final depth = _brackets.length;
     _brackets.add(tokens.add(_open, start, _at, 0));
     final oneLine = known.contains(start);
-    if (_formattedText(quote, triple: triple, raw: raw, spec: false,
-        oneLine: oneLine)) {
+    if (_formattedText(quote,
+        triple: triple, raw: raw, spec: false, oneLine: oneLine)) {
       tokens.value[_brackets.removeLast()] = tokens.add(_close, _at, _at, 0);
     } else {
       _closeAll(depth);
@@ -578,8 +590,8 @@ class _Tokenizer {
     final open = tokens.add(_open, _at - 1, _at, 0);
     _brackets.add(open);
     final depth = _brackets.length;
-    void close() => tokens.value[_brackets.removeLast()] =
-        tokens.add(_close, _at, _at, 0);
+    void close() =>
+        tokens.value[_brackets.removeLast()] = tokens.add(_close, _at, _at, 0);
 
     while (_at < text.length) {
       final c = text.codeUnitAt(_at);
@@ -693,6 +705,9 @@ class _Binding {
   int renamed = -1;
   bool isProperty = false;
 
+  /// `self.name = value`.
+  bool isAttribute = false;
+
   /// `name = None`, which says nothing about what the name is for.
   bool isNone = false;
 
@@ -700,15 +715,31 @@ class _Binding {
   bool wraps = false;
   bool busy = false;
   _Entity? entity;
+
+  bool get isDeclaration => switch (kind) {
+        _BindingKind.def ||
+        _BindingKind.classDef ||
+        _BindingKind.module ||
+        _BindingKind.from =>
+          true,
+        _ => false,
+      };
 }
 
 /// All meanings of one name in one scope.
 class _Bindings {
   final _all = <_Binding>[];
   List<_Binding>? _telling;
+  bool hasParameter = false;
+
+  /// Whether there is a `def`, `class` or `import` of the name. Then that is
+  /// what it stands for, also where something else is assigned to it.
+  bool isDeclared = false;
 
   void add(_Binding binding) {
     _all.add(binding);
+    if (binding.kind == _BindingKind.parameter) hasParameter = true;
+    if (binding.isDeclaration) isDeclared = true;
     _telling = null;
   }
 
@@ -718,6 +749,9 @@ class _Bindings {
     if (known != null) return known;
     var kept = _all;
     if (kept.length > 1) {
+      if (isDeclared && !hasParameter) {
+        kept = kept.where((b) => b.isDeclaration).toList();
+      }
       final some = kept.where((b) => !b.isNone).toList();
       if (some.isNotEmpty) kept = some;
       final others = kept.where((b) => !b.wraps).toList();
@@ -758,7 +792,8 @@ class _Bindings {
 
 /// What a name turns out to be, and what is known about its members.
 class _Entity {
-  const _Entity(this.kind, {this.cls, this.module, this.builtin, this.library});
+  const _Entity(this.kind,
+      {this.cls, this.module, this.builtin, this.library, this.held});
 
   final PythonNameKind kind;
 
@@ -769,6 +804,11 @@ class _Entity {
 
   /// Module and name in the standard library.
   final (String, String)? library;
+
+  /// The function, type or module that a variable is another name for.
+  final _Entity? held;
+
+  _Entity get value => held ?? this;
 
   bool get isType => kind == PythonNameKind.type;
 }
@@ -818,10 +858,7 @@ const _enums = {'Enum', 'IntEnum', 'Flag', 'IntFlag', 'StrEnum'};
 
 /// What returns a new type when called.
 const _typeFactories = {
-  'typing': {
-    'NamedTuple', 'TypedDict', 'NewType', 'TypeVar', 'ParamSpec', //
-    'TypeVarTuple',
-  },
+  'typing': {'NamedTuple', 'TypedDict', 'NewType'},
   'collections': {'namedtuple'},
   'enum': _enums,
   'dataclasses': {'make_dataclass'},
@@ -902,14 +939,16 @@ class _Analyzer {
     final answers = Uint8List(_types.length);
     for (final use in _uses) {
       final entity = switch (use.kind) {
-        _UseKind.name => _resolve(
-            use.scope, _values[use.token], tokens.start[use.token]),
-        _UseKind.declared => _resolve(
-            use.scope, _values[use.token], tokens.text.length),
+        _UseKind.name =>
+          _resolve(use.scope, _values[use.token], tokens.start[use.token]),
+        _UseKind.declared =>
+          _resolve(use.scope, _values[use.token], tokens.text.length),
         _UseKind.attribute => _attribute(
             _evaluate(use.base!, use.scope), _values[use.token], use.called),
         _UseKind.fixed => null,
-        _UseKind.binding => use.binding!.wraps
+        _UseKind.binding => use.binding!.wraps ||
+                !use.binding!.isDeclaration &&
+                    _isDeclared(use.scope, _values[use.token])
             ? _resolve(use.scope, _values[use.token], use.binding!.offset)
             : _entity(use.binding!, _values[use.token]),
       };
@@ -1016,6 +1055,11 @@ class _Analyzer {
   void _store(_Scope scope, int token, _Binding binding) {
     _bind(scope, _values[token], binding);
     _uses.add(_Use(_UseKind.binding, token, scope, binding: binding));
+  }
+
+  bool _isDeclared(_Scope scope, int name) {
+    final bindings = scope.bindings[name];
+    return bindings != null && bindings.isDeclared && !bindings.hasParameter;
   }
 
   void _module(int token, _Scope scope) =>
@@ -1187,8 +1231,8 @@ class _Analyzer {
     }
     final function = _Scope(_ScopeKind.function, scope);
     if (_isOpen(i, 0x28) && i < colon) {
-      final isStatic = decorators
-          .any((d) => _dottedEnd(d, single: true) == 'staticmethod');
+      final isStatic =
+          decorators.any((d) => _dottedEnd(d, single: true) == 'staticmethod');
       _parameters(i + 1, _values[i], function, scope, outer,
           isStatic ? null : outer.owner);
       i = _next(i);
@@ -1198,7 +1242,8 @@ class _Analyzer {
   }
 
   bool _isOpen(int i, int character) =>
-      _types[i] == _open && tokens.text.codeUnitAt(tokens.start[i]) == character;
+      _types[i] == _open &&
+      tokens.text.codeUnitAt(tokens.start[i]) == character;
 
   /// Reads a parameter list. [owner] is the class that the first one, `self`,
   /// is an instance of.
@@ -1211,10 +1256,11 @@ class _Analyzer {
       final equals = _find(_equals, at, stop);
       final colon = _find(_colon, at, equals);
       if (_isName(at)) {
-        final binding =
-            _Binding(_BindingKind.parameter, 0, scope: annotations);
+        final binding = _Binding(_BindingKind.parameter, 0, scope: annotations);
         if (index == 0 && !starred) binding.cls = owner;
-        if (colon < equals && !starred) binding.annotation = (colon + 1, equals);
+        if (colon < equals && !starred) {
+          binding.annotation = (colon + 1, equals);
+        }
         _store(function, at, binding);
       }
       _walk(colon, equals, annotations);
@@ -1407,10 +1453,16 @@ class _Analyzer {
       return;
     }
     void capture(int token) {
-      if (token >= end || !_isName(token) || _values[token] == _underscore) {
-        return;
+      if (token >= end || !_isName(token)) return;
+      final binding = _Binding(_BindingKind.other, tokens.start[token]);
+      if (_values[token] == _underscore) {
+        // Matches anything, without giving it a name.
+        _uses.add(_Use(
+            _UseKind.binding, token, _Scope(_ScopeKind.comprehension, null),
+            binding: binding));
+      } else {
+        _store(scope, token, binding);
       }
-      _store(scope, token, _Binding(_BindingKind.other, tokens.start[token]));
     }
 
     void each(int type, int from, int to) {
@@ -1474,8 +1526,8 @@ class _Analyzer {
 
     final augmented = _find(_augmented, start, end);
     if (augmented < end) {
-      _target(start, augmented, scope,
-          () => _Binding(_BindingKind.other, offset));
+      _target(
+          start, augmented, scope, () => _Binding(_BindingKind.other, offset));
       _walk(augmented, end, scope);
       return;
     }
@@ -1548,8 +1600,7 @@ class _Analyzer {
     if (_find(_comma, i, end) < end) {
       final offset = make().offset;
       for (final (start, stop) in _split(_comma, i, end)) {
-        _target(start, stop, scope,
-            () => _Binding(_BindingKind.other, offset));
+        _target(start, stop, scope, () => _Binding(_BindingKind.other, offset));
       }
     } else if (_types[i] == _star) {
       _target(i + 1, end, scope, make);
@@ -1587,7 +1638,9 @@ class _Analyzer {
       if (binding.kind != _BindingKind.parameter) return;
       final cls = binding.cls;
       if (cls != null) {
-        (cls.attributes[_values[i + 2]] ??= []).add(make()..wraps = false);
+        (cls.attributes[_values[i + 2]] ??= []).add(make()
+          ..wraps = false
+          ..isAttribute = true);
         return;
       }
     }
@@ -1636,8 +1689,8 @@ class _Analyzer {
           i += 2;
           continue;
         }
-        final called = _isOpen(i + 1, 0x28) && i + 1 < end ||
-            decorator && i + 1 == end;
+        final called =
+            _isOpen(i + 1, 0x28) && i + 1 < end || decorator && i + 1 == end;
         if (called) _called.add(word);
         _uses.add(_Use(_UseKind.name, i, scope, called: called));
         i = _trailers(i + 1, end, scope, _Node(i), decorator);
@@ -1664,10 +1717,10 @@ class _Analyzer {
     while (i < end) {
       if (_types[i] == _dot) {
         if (i + 1 >= end || !_isName(i + 1)) return i + 1;
-        final called = i + 2 < end && _isOpen(i + 2, 0x28) ||
-            decorator && i + 2 == end;
-        _uses.add(_Use(_UseKind.attribute, i + 1, scope,
-            called: called, base: node));
+        final called =
+            i + 2 < end && _isOpen(i + 2, 0x28) || decorator && i + 2 == end;
+        _uses.add(
+            _Use(_UseKind.attribute, i + 1, scope, called: called, base: node));
         node = _Node(i + 1, node);
         i += 2;
       } else if (_isOpen(i, 0x28)) {
@@ -1723,7 +1776,8 @@ class _Analyzer {
         _types[stop] != _comma &&
         _types[stop] != _colon &&
         !_isWord(stop, _kFor)) {
-      stop = _isWord(stop, _kLambda) ? _lambdaColon(stop, end) + 1 : _next(stop);
+      stop =
+          _isWord(stop, _kLambda) ? _lambdaColon(stop, end) + 1 : _next(stop);
     }
     if (stop > end) stop = end;
     _walk(colon + 1, stop, function);
@@ -1794,18 +1848,31 @@ class _Analyzer {
     }
     final text = tokens.names[name];
     final kind = _builtins[text];
-    if (kind == PythonNameKind.function || kind == PythonNameKind.type) {
-      return _Entity(kind!, builtin: text);
+    if (kind == null) {
+      return fallback == null ? _unknown : _entity(fallback, name);
     }
-    return fallback == null ? _unknown : _entity(fallback, name);
+    return _Entity(kind == PythonNameKind.alias ? PythonNameKind.type : kind,
+        builtin: text);
   }
 
   _Entity _fromLibrary(String module, String name, PythonNameKind kind) {
-    if (kind == PythonNameKind.module) {
-      return _Entity(kind, module: '$module.$name');
+    switch (kind) {
+      case PythonNameKind.module:
+        return _Entity(kind, module: '$module.$name');
+      case PythonNameKind.alias:
+        return _Entity(PythonNameKind.type, library: (module, name));
+      case PythonNameKind.variable:
+        if (_isCapitals(name)) return _constant;
+        // `from os import path`
+        final path = '$module.$name';
+        if (_moduleNames(path) != null) {
+          return _Entity(kind,
+              held: _Entity(PythonNameKind.module, module: path));
+        }
+        return _variable;
+      default:
+        return _Entity(kind, library: (module, name));
     }
-    if (kind == PythonNameKind.variable && _isCapitals(name)) return _constant;
-    return _Entity(kind, library: (module, name));
   }
 
   _Entity _entity(_Binding binding, int name) {
@@ -1814,16 +1881,17 @@ class _Analyzer {
     if (binding.busy || _depth > _maxBrackets) return _variable;
     binding.busy = true;
     _depth++;
-    final entity = _work(binding, tokens.names[name]);
+    final entity = _work(binding, name);
     _depth--;
     binding.busy = false;
     return binding.entity = entity;
   }
 
-  _Entity _work(_Binding binding, String name) {
+  _Entity _work(_Binding binding, int id) {
+    final name = tokens.names[id];
     switch (binding.kind) {
       case _BindingKind.def:
-        return _function;
+        return binding.isProperty ? _variable : _function;
       case _BindingKind.classDef:
         return _Entity(PythonNameKind.type, cls: binding.cls);
       case _BindingKind.type:
@@ -1852,14 +1920,15 @@ class _Analyzer {
         final scope = binding.scope;
         if (scope != null &&
             scope.kind == _ScopeKind.classBody &&
-            !name.startsWith('_') &&
+            !name.startsWith('__') &&
             _isEnum(scope.owner!)) {
           return _constant;
         }
         var entity = _variable;
         final annotation = binding.annotation;
-        if (annotation != null && _dottedEnd(annotation) == 'TypeAlias') {
-          return _type;
+        if (annotation != null) {
+          if (_dottedEnd(annotation) == 'TypeAlias') return _type;
+          if (_isFinal(annotation)) return _constant;
         }
         if (binding.value case (final i, final end)) {
           entity = _assigned(i, end, binding.scope!);
@@ -1867,11 +1936,30 @@ class _Analyzer {
         if (entity.kind == PythonNameKind.variable && annotation != null) {
           entity = _Entity(entity.kind, cls: _annotated(binding));
         }
+        // Another name for a type is a type too, but only if that is all the
+        // name is for.
+        if (entity.kind == PythonNameKind.function ||
+            entity.kind == PythonNameKind.module ||
+            entity.isType &&
+                (binding.isAttribute ||
+                    scope!.kind == _ScopeKind.classBody ||
+                    (scope.bindings[id]?.hasParameter ?? false))) {
+          entity = _Entity(PythonNameKind.variable, held: entity);
+        }
         if (entity.kind == PythonNameKind.variable && _isCapitals(name)) {
-          return _Entity(PythonNameKind.constant, cls: entity.cls);
+          return _Entity(PythonNameKind.constant,
+              cls: entity.cls, held: entity.held);
         }
         return entity;
     }
+  }
+
+  /// `Final` or `Final[int]`.
+  bool _isFinal(_Range annotation) {
+    var node = _parse(annotation.$1, annotation.$2);
+    if (node?.shape == _Shape.subscript) node = node!.base;
+    return node?.shape == _Shape.name &&
+        tokens.names[_values[node!.token]] == 'Final';
   }
 
   _Class? _annotated(_Binding binding) {
@@ -1890,7 +1978,7 @@ class _Analyzer {
       return _find(_comma, i, end) < end ? _variable : _function;
     }
     final node = _parse(i, end);
-    if (node == null) return _isUnion(i, end, scope) ? _type : _variable;
+    if (node == null) return _variable;
     switch (node.shape) {
       case _Shape.name:
         final entity = _evaluate(node, scope);
@@ -1907,13 +1995,7 @@ class _Analyzer {
             when _typeFactories[module]?.contains(name) ?? false) {
           return _type;
         }
-        if (entity.builtin == 'type' &&
-            _split(_comma, node.token + 1, _values[node.token])
-                    .where((part) => _types[part.$1 + 1] != _equals)
-                    .length ==
-                3) {
-          return _type;
-        }
+        if (entity.builtin == 'type') return _type;
         return entity.isType
             ? _Entity(PythonNameKind.variable, cls: entity.cls)
             : _variable;
@@ -1924,50 +2006,44 @@ class _Analyzer {
     }
   }
 
-  /// `list[int]`.
+  /// `list[int]`, but not `Optional[int]`: that can also be None.
   bool _isTypeSubscript(_Node node, _Scope scope) {
     final entity = _evaluate(node.base!, scope);
-    return entity.isType && (entity.builtin != null || entity.library != null);
-  }
-
-  /// `int | None`.
-  bool _isUnion(int i, int end, _Scope scope) {
-    if (_find(_bar, i, end) >= end) return false;
-    return _split(_bar, i, end).every((part) {
-      final (from, to) = _unwrap(part.$1, part.$2);
-      if (to == from + 1 && _isWord(from, _kNone)) return true;
-      final node = _parse(from, to);
-      return switch (node?.shape) {
-        _Shape.name => _evaluate(node!, scope).isType,
-        _Shape.subscript => _isTypeSubscript(node!, scope),
-        null => _isUnion(from, to, scope),
-        _ => false,
-      };
-    });
+    return entity.isType &&
+        (entity.builtin != null ||
+            entity.library != null &&
+                !const {'Optional', 'Union', 'Callable'}
+                    .contains(entity.library!.$2));
   }
 
   _Entity _evaluate(_Node node, _Scope scope) {
     if (node.shape != _Shape.name || _depth > _maxBrackets) return _unknown;
     final base = node.base;
     if (base == null) {
-      return _resolve(scope, _values[node.token], tokens.start[node.token]);
+      return _resolve(scope, _values[node.token], tokens.start[node.token])
+          .value;
     }
     _depth++;
     final entity = _evaluate(base, scope);
     _depth--;
-    return _attribute(entity, _values[node.token], false);
+    return _attribute(entity, _values[node.token], false).value;
   }
 
   _Entity _attribute(_Entity base, int name, bool called) {
     final text = tokens.names[name];
     if (base.kind == PythonNameKind.module) {
       final module = base.module;
-      final kind = _moduleNames(module)?[text];
-      if (kind != null) return _fromLibrary(module!, text, kind);
       final path = '$module.$text';
-      if (_importedPaths.contains(path) || _moduleNames(path) != null) {
-        return _Entity(PythonNameKind.module, module: path);
+      final isModule =
+          _importedPaths.contains(path) || _moduleNames(path) != null;
+      final kind = _moduleNames(module)?[text];
+      if (kind != null && !(isModule && kind == PythonNameKind.variable)) {
+        final entity = _fromLibrary(module!, text, kind);
+        return kind == PythonNameKind.alias
+            ? _Entity(PythonNameKind.variable, held: entity)
+            : entity;
       }
+      if (isModule) return _Entity(PythonNameKind.module, module: path);
       final entity = _byConvention(text, called);
       return identical(entity, _unknown) ? _variable : entity;
     }
@@ -1982,7 +2058,8 @@ class _Analyzer {
       if (entity.isType) return entity;
     }
     if (called ||
-        base.isType && (_builtinMethods[base.builtin]?.contains(text) ?? false)) {
+        base.isType &&
+            (_builtinMethods[base.builtin]?.contains(text) ?? false)) {
       return _function;
     }
     return _isCapitals(text) ? _constant : _variable;
@@ -1993,9 +2070,8 @@ class _Analyzer {
     final bindings = cls.scope.bindings[name];
     if (bindings != null) {
       final binding = bindings.telling.last;
-      if (binding.isProperty) return _variable;
       if (binding.kind == _BindingKind.value &&
-          !tokens.names[name].startsWith('_') &&
+          !tokens.names[name].startsWith('__') &&
           _isEnum(cls)) {
         return _constant;
       }

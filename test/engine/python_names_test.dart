@@ -34,7 +34,7 @@ void main() {
   group('names a file defines', () {
     test('functions, wherever they are used', () {
       check('def greet(name): pass\n«greet»("Ann")\nsay = «greet»\n«say»()',
-          [function, function, function]);
+          [function, function, variable]);
       check('def main(): «later»()\ndef later(): pass', [function]);
     });
 
@@ -47,7 +47,31 @@ void main() {
       check('from collections import namedtuple\n'
           'Point = namedtuple("Point", "x y")\n«Point»(1, 2)', [type]);
       check('Number = int | None\nNames = list[str]\n«Number», «Names»',
-          [type, type]);
+          [variable, type]);
+    });
+
+    test('another name for a class is a type if that is all it is for', () {
+      const dog = 'class Dog: pass\n';
+      check('${dog}Pet = Dog\n«Pet»()', [type]);
+      check('${dog}class A:\n  kind = Dog\n  def f(self): self.«kind»()',
+          [variable]);
+      check('${dog}class A:\n  def f(self):\n    self.kind = Dog\n'
+          '    self.«kind»()', [variable]);
+      check('${dog}def f(kind=None):\n  kind = Dog\n  «kind»()', [variable]);
+      check('«kind» = type(3)', [type]);
+      // What it is another name for still tells what its members are.
+      check('class Dog:\n  def bark(self): pass\nclass A:\n  kind = Dog\n'
+          'A.kind.«bark»', [function]);
+    });
+
+    test('type variables are variables', () {
+      check('from typing import TypeVar\nT = TypeVar("T")\n'
+          'Item = TypeVar("Item")\n«T», «Item»', [constant, variable]);
+    });
+
+    test('Final makes a constant', () {
+      check('from typing import Final\nlimit: Final = 3\n'
+          'size: Final[int] = 3\n«limit», «size»', [constant, constant]);
     });
 
     test('variables, parameters and constants', () {
@@ -58,7 +82,8 @@ void main() {
       check('if (size := 3) > 2: «size»', [variable]);
       check('match point:\n  case [x, *rest]: «x», «rest»',
           [variable, variable]);
-      check('square = lambda n: «n» * 2\n«square»(3)', [variable, function]);
+      check('match point:\n  case «_»: pass', [variable]);
+      check('square = lambda n: «n» * 2\n«square»(3)', [variable, variable]);
     });
 
     test('follow scopes', () {
@@ -70,9 +95,9 @@ void main() {
       check('def f():\n  global g\n  g = 1\n«g»', [variable]);
     });
 
-    test('the latest meaning counts', () {
-      check('def area(): pass\n«area»\narea = 3\n«area»',
-          [function, variable]);
+    test('what is defined or imported stays that', () {
+      check('def area(): pass\n«area»\n«area» = 3\n«area»',
+          [function, function, function]);
       check('try: import json\nexcept ImportError: json = None\n«json»',
           [module]);
       check('def f(): pass\nf = wrap(f)\n«f»()', [function]);
@@ -92,6 +117,12 @@ void main() {
           'rex = Dog()\n'
           'rex.«bark», rex.«age», Dog.«bark»',
           [variable, variable, function, function, variable, function]);
+    });
+
+    test('a property is a variable where it is defined too', () {
+      check('class Dog:\n  @property\n  def «age»(self): return 3\n'
+          '  @«age».setter\n  def «age»(self, value): pass',
+          [variable, variable, variable]);
     });
 
     test('of a base class', () {
@@ -115,9 +146,12 @@ void main() {
   group('imports', () {
     test('from the standard library are known', () {
       check('import random\n«random».«randint»(1, 6); «random».«Random»',
-          [module, function, module, type]);
+          [module, variable, module, type]);
       check('from math import pi, sqrt as root\n«pi», «root»',
-          [variable, function]);
+          [constant, function]);
+      check('import threading\nfrom threading import Lock\n'
+          'threading.«Lock»(), «Lock»()', [variable, type]);
+      check('from os import path\n«path».«join»("a")', [variable, function]);
       check('import datetime as dt\ndt.«datetime».«now»()', [type, function]);
       check('from turtle import *\n«forward»(10); «Turtle»; «nope»()',
           [function, type, unknown]);

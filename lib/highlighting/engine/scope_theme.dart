@@ -45,15 +45,13 @@ Color colorForToken(String text, List<String> scopes, EditorSyntaxTheme theme) {
 /// give it.
 Color? colorForPythonName(
     PythonNameKind kind, List<String> scopes, EditorSyntaxTheme theme) {
-  // `self` and `cls` are parameters, but the grammar sets them apart.
-  if (scopes.isNotEmpty &&
-      scopes.last.startsWith('variable.language.special')) {
-    return null;
-  }
   return switch (kind) {
     PythonNameKind.unknown => null,
     PythonNameKind.function => theme.function,
-    PythonNameKind.type || PythonNameKind.module => theme.type,
+    PythonNameKind.type ||
+    PythonNameKind.alias ||
+    PythonNameKind.module =>
+      theme.type,
     PythonNameKind.variable || PythonNameKind.argument => theme.variable,
     PythonNameKind.constant => theme.constant,
   };

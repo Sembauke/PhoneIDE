@@ -35,6 +35,15 @@ grouping.
 [`sainnhe/everforest-vscode`](https://github.com/sainnhe/everforest-vscode)'s
 own `themes/everforest-dark.json`.
 
+## Python library names
+
+`lib/highlighting/engine/python_library.dart` lists the public names of
+Python's standard library and what kind of thing each one is. It is generated
+by `tool/python_names/generate_library.py` from the descriptions in
+[python/typeshed](https://github.com/python/typeshed), commit
+`289e5d3568961c8bcd33d01eef5b7ec5e1ad33ad` (Apache License 2.0). Only the names
+and their kinds are used.
+
 ## Why JSX uses the TSX grammar
 
 Visual Studio Code has a separate JSX grammar, but it is the TSX one with other

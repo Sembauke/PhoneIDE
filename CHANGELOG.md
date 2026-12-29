@@ -11,7 +11,7 @@
 - Add TypeScript, TSX, and JSX syntax highlighting alongside HTML, CSS, JavaScript, and Python, all through the new engine (`lib/highlighting/engine/`).
 - Highlight incrementally: an edit re-tokenizes and re-renders only the lines it could have changed, rather than the whole document. Add `TextMateHighlighterRegistry.highlighterFor` for callers that keep one incremental highlighter per document.
 - Highlight every language with the same grammars as VS Code. In CSS, `flex`, `grid`, `var()`, custom properties and other modern syntax are now recognized; in JavaScript, variables, parameters and properties are.
-- Color Python names by what they are: functions, classes, modules, variables, parameters and constants, also where they are used rather than defined, and across the regions of one file. The editor reads this from the open file itself, without a language server. A name that the file doesn't explain, such as one from `import *`, keeps the grammar's color.
+- Color Python names by what they are: functions, classes, modules, variables, parameters and constants, also where they are used rather than defined, and across the regions of one file. The editor reads this from the open file itself, without a language server, and follows the rules of VS Code's Python extension. A name that the file doesn't explain, such as one from `import *`, keeps the grammar's color.
 - Recognize names with letters outside ASCII, such as `café` and `名前`.
 - Highlight `${...}` inside JavaScript template literals, and JavaScript inside HTML `on...` attributes.
 - Group code into colors the way VS Code's default theme does, with seven new, optional `EditorSyntaxTheme` colors. Themes that don't set one use another of their colors instead:
