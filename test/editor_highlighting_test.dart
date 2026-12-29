@@ -110,7 +110,12 @@ void main() {
         await tester.enterText(editorField, newText);
         await tester.pump();
 
-        expect(state.inController.text, newText);
+        // Python re-indents multi-line insertions to match the open block.
+        expect(
+            state.inController.text,
+            sample.language == 'python'
+                ? '${sample.code}\n    // edited'
+                : newText);
       }
     });
 

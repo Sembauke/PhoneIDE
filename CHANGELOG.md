@@ -1,4 +1,24 @@
-### 4.0.0 (unreleased)
+### 4.1.0
+
+#### Added and fixed
+
+- Add indentation guides with configurable size, color and style, active Python block highlighting, and continuity across blank lines and editable regions. Guides are enabled by default; set `showIndentGuides: false` to hide them.
+- Preserve indentation on Enter and move Backspace to the previous indentation stop. Python editing also supports lexical block detection, bracket pairing, Tab/dedent, indentation-aware paste and whitespace conversion; JavaScript, CSS and JSON use basic opening-delimiter detection.
+- Export `PythonIndentOptions`, `RegionPosition` and `TextFieldData` from the public library, and expose Python editing commands through `EditorState` for host controls. Use `paste(text, reindent: false)` to preserve pasted indentation.
+- Group adjacent Python typing into undo steps and support Ctrl and Cmd undo/redo shortcuts. Limit history to 100 entries and 2 MiB per region and direction.
+- Preserve IME composition, multi-character commits, protected regions and pending edits while deferred large-file input and Python analysis are processed in order.
+- Align guides, gutter numbers and active-row highlights with native text layout, including horizontal scrolling, empty rows and accessibility text scaling. Expose line-number accessibility labels.
+- Reuse line-width measurements, native row geometry, guide painters and incremental lexical models; coalesce Python analysis through one reusable worker.
+- Remove unused chunked-analysis and storage-statistics helpers, reuse the shared render lookup and remove the unused `flutter_lints` development dependency.
+- Remove the separate example app and exclude development tests and fixtures from the published package.
+
+#### Editing behavior
+
+- Python editors support pinch zoom. `EditorState.getTextHeight` includes the current zoom and returns nominal typography height; actual row positions come from native text layout.
+- Moving the Python caret off a whitespace-only row removes that row's whitespace and emits a text change. Hosts should continue saving through the text-change streams.
+- `EditorOptions.indentSize` must be positive and throws `ArgumentError` for invalid values. `PythonIndentOptions` validates indentation settings with assertions.
+
+### 4.0.0
 
 #### Breaking changes and migration
 
