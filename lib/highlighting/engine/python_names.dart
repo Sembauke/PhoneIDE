@@ -24,9 +24,6 @@
 ///
 /// Code that is still being typed is the normal case, so nothing here ever
 /// fails: what can't be read is skipped, and the rest still gets its answers.
-///
-/// `tool/python_names/reference.py` answers the same questions using Python's
-/// own parser; `test/engine/python_real_files_test.dart` compares the two.
 library;
 
 import 'dart:typed_data';
