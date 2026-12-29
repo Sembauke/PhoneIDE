@@ -220,6 +220,7 @@ LineTokenizeResult tokenizeLine(
           leaf.endPatternSource,
           found.match,
           caseSensitive: leaf.endCaseSensitive,
+          unicode: leaf.endUnicode,
         );
       }
       // A zero-width `begin` (CSS again: selectors/properties start with a

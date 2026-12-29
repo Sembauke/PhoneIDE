@@ -54,6 +54,7 @@ class CompiledBeginEnd extends CompiledLeaf {
     required this.endAnchor,
     required this.endPatternSource,
     required this.endCaseSensitive,
+    required this.endUnicode,
     required this.beginCaptures,
     required this.endCaptures,
     required this.beginGroupParents,
@@ -81,6 +82,9 @@ class CompiledBeginEnd extends CompiledLeaf {
   /// from it) should compile case-sensitively.
   final bool endCaseSensitive;
 
+  /// Whether it should compile in Unicode mode; see `free_spacing.dart`.
+  final bool endUnicode;
+
   final Map<int, CompiledCapture>? beginCaptures;
   final Map<int, CompiledCapture>? endCaptures;
 
@@ -102,10 +106,12 @@ class CompiledBeginEnd extends CompiledLeaf {
 }
 
 class _FlagsAndAnchor {
-  const _FlagsAndAnchor(this.source, this.anchor, this.caseSensitive);
+  const _FlagsAndAnchor(
+      this.source, this.anchor, this.caseSensitive, this.unicode);
   final String source;
   final SearchAnchor anchor;
   final bool caseSensitive;
+  final bool unicode;
 }
 
 class CompiledCapture {
@@ -151,17 +157,25 @@ class CompiledGrammar {
   final GrammarRepository _repository;
   final GrammarLogger? _logger;
 
-  final Map<String, List<CompiledLeaf>> _flattenedRepository = {};
+  /// Flattened pattern lists, by the identity of the [Rule], [Capture] or
+  /// pattern list each came from.
+  final Map<Object, List<CompiledLeaf>> _flattened = Map.identity();
   final Set<String> _loggedFailures = {};
 
   /// This grammar's top-level patterns, flattened and compiled. Lazy so a
   /// grammar that's only ever reached through a cross-grammar include (and
   /// never used standalone) doesn't pay to compile twice.
-  late final List<CompiledLeaf> topLevel = _flatten(_grammar.patterns, 'top-level');
+  late final List<CompiledLeaf> topLevel = _flatten(_grammar.patterns, _grammar);
 
-  RegExp? _compile(String pattern, {bool caseSensitive = true}) {
+  RegExp? _compile(_FlagsAndAnchor analyzed) {
+    final pattern = analyzed.source;
     try {
-      return RegExp(pattern, multiLine: true, caseSensitive: caseSensitive);
+      return RegExp(
+        pattern,
+        multiLine: true,
+        caseSensitive: analyzed.caseSensitive,
+        unicode: analyzed.unicode,
+      );
     } catch (error) {
       _logFailureOnce(
         'pattern:$pattern',
@@ -173,10 +187,7 @@ class CompiledGrammar {
   }
 
   AnchoredPattern _compileAnchored(_FlagsAndAnchor analyzed) {
-    return AnchoredPattern(
-      _compile(analyzed.source, caseSensitive: analyzed.caseSensitive),
-      analyzed.anchor,
-    );
+    return AnchoredPattern(_compile(analyzed), analyzed.anchor);
   }
 
   /// Resolves a raw TextMate pattern's `(?i)`/`(?x)` flags (see
@@ -191,6 +202,7 @@ class CompiledGrammar {
       anchorAnalyzed.source,
       anchorAnalyzed.anchor,
       normalized.caseSensitive,
+      normalized.unicode,
     );
   }
 
@@ -202,14 +214,14 @@ class CompiledGrammar {
 
   List<CompiledLeaf> _flatten(
     List<Rule> patterns,
-    String flatteningKey, {
-    Set<String>? visiting,
+    Object source, {
+    Set<Object>? visiting,
   }) {
-    final cached = _flattenedRepository[flatteningKey];
+    final cached = _flattened[source];
     if (cached != null) return cached;
 
-    final active = visiting ?? <String>{};
-    if (!active.add(flatteningKey)) {
+    final active = visiting ?? Set<Object>.identity();
+    if (!active.add(source)) {
       // A rule recursively includes the list currently being built. Real
       // self-nesting constructs (a CSS rule-set inside a rule-set, a JS
       // template literal inside a template literal) go through a
@@ -224,12 +236,12 @@ class CompiledGrammar {
     for (final rule in patterns) {
       result.addAll(_compileRule(rule, active));
     }
-    active.remove(flatteningKey);
-    _flattenedRepository[flatteningKey] = result;
+    active.remove(source);
+    _flattened[source] = result;
     return result;
   }
 
-  List<CompiledLeaf> _compileRule(Rule rule, Set<String> visiting) {
+  List<CompiledLeaf> _compileRule(Rule rule, Set<Object> visiting) {
     switch (rule) {
       // Capture groups are always counted in the analyzed source, the one
       // that's actually compiled: a raw free-spacing pattern's comments can
@@ -253,28 +265,22 @@ class CompiledGrammar {
           CompiledBeginEnd(
             rule: rule,
             beginPattern: _compileAnchored(beginAnalyzed),
-            staticEndPattern: needsDynamicEnd
-                ? null
-                : _compile(endAnalyzed.source, caseSensitive: endAnalyzed.caseSensitive),
+            staticEndPattern: needsDynamicEnd ? null : _compile(endAnalyzed),
             endAnchor: endAnalyzed.anchor,
             endPatternSource: endAnalyzed.source,
             endCaseSensitive: endAnalyzed.caseSensitive,
+            endUnicode: endAnalyzed.unicode,
             beginCaptures: _compileCaptures(rule.beginCaptures),
             endCaptures: _compileCaptures(rule.endCaptures),
             beginGroupParents: computeGroupParents(beginAnalyzed.source),
             endGroupParents: computeGroupParents(endAnalyzed.source),
-            nested: () =>
-                _flatten(rule.patterns, 'begin-end:${identityHashCode(rule)}'),
+            nested: () => _flatten(rule.patterns, rule),
           ),
         ];
       case GroupRule():
-        return _flatten(
-          rule.patterns,
-          'group:${identityHashCode(rule)}',
-          visiting: visiting,
-        );
+        return _flatten(rule.patterns, rule, visiting: visiting);
       case IncludeRule():
-        return _compileInclude(rule.target, visiting);
+        return _compileInclude(rule, visiting);
     }
   }
 
@@ -286,21 +292,19 @@ class CompiledGrammar {
           scopeName: entry.value.scopeName,
           nested: entry.value.patterns == null
               ? null
-              : () => _flatten(
-                    entry.value.patterns!,
-                    'capture:${identityHashCode(entry.value)}',
-                  ),
+              : () => _flatten(entry.value.patterns!, entry.value),
         ),
     };
   }
 
-  List<CompiledLeaf> _compileInclude(String target, Set<String> visiting) {
+  List<CompiledLeaf> _compileInclude(IncludeRule rule, Set<Object> visiting) {
+    final target = rule.target;
     if (target == r'$self' || target == r'$base') {
-      return _flatten(_grammar.patterns, 'top-level', visiting: visiting);
+      return _flatten(_grammar.patterns, _grammar, visiting: visiting);
     }
     if (target.startsWith('#')) {
       final name = target.substring(1);
-      final referenced = _grammar.repository[name];
+      final referenced = rule.repository[name];
       if (referenced == null) {
         _logFailureOnce(
           'include:$name',
@@ -309,10 +313,10 @@ class CompiledGrammar {
         );
         return const [];
       }
-      return _flatten([referenced], 'repository:$name', visiting: visiting);
+      return _compileRule(referenced, visiting);
     }
     if (target == scopeName) {
-      return _flatten(_grammar.patterns, 'top-level', visiting: visiting);
+      return _flatten(_grammar.patterns, _grammar, visiting: visiting);
     }
     final other = _repository.byScopeName(target);
     if (other == null) {

@@ -16,22 +16,11 @@ class Grammar {
   });
 
   factory Grammar.fromJson(Map<String, Object?> json) {
-    final repositoryJson =
-        (json['repository'] as Map?)?.cast<String, Object?>() ??
-            const <String, Object?>{};
-    final repository = <String, Rule>{
-      for (final entry in repositoryJson.entries)
-        entry.key: Rule.fromJson(entry.value as Map<String, Object?>),
-    };
-    final patternsJson = (json['patterns'] as List?) ?? const <Object?>[];
-    final patterns = [
-      for (final entry in patternsJson)
-        Rule.fromJson((entry as Map).cast<String, Object?>()),
-    ];
+    final repository = RuleRepository.fromJson(json['repository'], null);
     return Grammar(
       name: json['name'] as String?,
       scopeName: json['scopeName'] as String? ?? '',
-      patterns: patterns,
+      patterns: _patterns(json['patterns'], repository),
       repository: repository,
     );
   }
@@ -39,17 +28,46 @@ class Grammar {
   final String? name;
   final String scopeName;
   final List<Rule> patterns;
-  final Map<String, Rule> repository;
+  final RuleRepository repository;
+}
+
+/// The named rules a `{"include": "#name"}` can refer to. A rule may declare
+/// a `repository` of its own, visible only to the patterns inside it (HTML
+/// does for the tags within `<svg>`, JavaScript for a template literal's
+/// `${...}`); a name it doesn't define resolves in [_parent].
+class RuleRepository {
+  RuleRepository._(this._parent);
+
+  factory RuleRepository.fromJson(Object? json, RuleRepository? parent) {
+    final repository = RuleRepository._(parent);
+    if (json is Map) {
+      for (final entry in json.entries) {
+        repository._rules[entry.key as String] = Rule.fromJson(
+            (entry.value as Map).cast<String, Object?>(), repository);
+      }
+    }
+    return repository;
+  }
+
+  final RuleRepository? _parent;
+  final Map<String, Rule> _rules = {};
+
+  Rule? operator [](String name) => _rules[name] ?? _parent?[name];
 }
 
 /// One rule in a grammar: something that can appear in a `patterns` array or
 /// as a `repository` entry.
 sealed class Rule {
-  factory Rule.fromJson(Map<String, Object?> json) {
+  /// [enclosing] is the repository in scope where this rule is written.
+  factory Rule.fromJson(Map<String, Object?> json, RuleRepository enclosing) {
     final include = json['include'];
     if (include is String) {
-      return IncludeRule(target: include);
+      return IncludeRule(target: include, repository: enclosing);
     }
+
+    final repository = json['repository'] == null
+        ? enclosing
+        : RuleRepository.fromJson(json['repository'], enclosing);
 
     final begin = json['begin'];
     if (begin is String && (json['end'] is String)) {
@@ -58,9 +76,9 @@ sealed class Rule {
         contentScopeName: json['contentName'] as String?,
         beginPattern: begin,
         endPattern: json['end'] as String,
-        beginCaptures: _captures(json['beginCaptures'] ?? json['captures']),
-        endCaptures: _captures(json['endCaptures'] ?? json['captures']),
-        patterns: _patterns(json['patterns']),
+        beginCaptures: _captures(json['beginCaptures'] ?? json['captures'], repository),
+        endCaptures: _captures(json['endCaptures'] ?? json['captures'], repository),
+        patterns: _patterns(json['patterns'], repository),
       );
     }
     if (begin is String) {
@@ -75,11 +93,11 @@ sealed class Rule {
       return MatchRule(
         scopeName: json['name'] as String?,
         matchPattern: match,
-        captures: _captures(json['captures']),
+        captures: _captures(json['captures'], repository),
       );
     }
 
-    return GroupRule(patterns: _patterns(json['patterns']));
+    return GroupRule(patterns: _patterns(json['patterns'], repository));
   }
 
   const Rule();
@@ -88,9 +106,12 @@ sealed class Rule {
 /// `{"include": "#foo"}`, `{"include": "$self"}`, `{"include": "$base"}`, or
 /// `{"include": "source.js"}` (another grammar's `scopeName`).
 class IncludeRule extends Rule {
-  const IncludeRule({required this.target});
+  const IncludeRule({required this.target, required this.repository});
 
   final String target;
+
+  /// Where a `#name` [target] is looked up.
+  final RuleRepository repository;
 }
 
 /// `{"match": "...", "name": "...", "captures": {...}}`: a single-line match
@@ -146,14 +167,15 @@ class Capture {
   final List<Rule>? patterns;
 }
 
-List<Rule> _patterns(Object? json) {
+List<Rule> _patterns(Object? json, RuleRepository repository) {
   if (json is! List) return const [];
   return [
-    for (final entry in json) Rule.fromJson((entry as Map).cast<String, Object?>()),
+    for (final entry in json)
+      Rule.fromJson((entry as Map).cast<String, Object?>(), repository),
   ];
 }
 
-Map<int, Capture>? _captures(Object? json) {
+Map<int, Capture>? _captures(Object? json, RuleRepository repository) {
   if (json is! Map) return null;
   final result = <int, Capture>{};
   for (final entry in json.entries) {
@@ -162,7 +184,9 @@ Map<int, Capture>? _captures(Object? json) {
     final value = (entry.value as Map).cast<String, Object?>();
     result[index] = Capture(
       scopeName: value['name'] as String?,
-      patterns: value['patterns'] == null ? null : _patterns(value['patterns']),
+      patterns: value['patterns'] == null
+          ? null
+          : _patterns(value['patterns'], repository),
     );
   }
   return result;

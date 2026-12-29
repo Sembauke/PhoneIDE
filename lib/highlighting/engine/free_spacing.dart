@@ -24,10 +24,17 @@
 library;
 
 class NormalizedPattern {
-  const NormalizedPattern(this.source, {required this.caseSensitive});
+  const NormalizedPattern(
+    this.source, {
+    required this.caseSensitive,
+    required this.unicode,
+  });
 
   final String source;
   final bool caseSensitive;
+
+  /// Whether [source] needs Dart's Unicode mode; see [_resolveUnicode].
+  final bool unicode;
 }
 
 final _wholeWrappedIx = RegExp(r'^\(\?(?:ix|xi):([\s\S]*)\)$');
@@ -42,23 +49,63 @@ final _wholeWrappedIx = RegExp(r'^\(\?(?:ix|xi):([\s\S]*)\)$');
 /// looking for *whether* (and where) a pattern matches.
 NormalizedPattern normalizePattern(String pattern) {
   final wrapped = _wholeWrappedIx.firstMatch(pattern);
+  final String source;
+  var caseSensitive = true;
   if (wrapped != null) {
-    return NormalizedPattern(
-      _stripAtomicGroups(stripFreeSpacing(wrapped.group(1)!)),
-      caseSensitive: false,
-    );
+    source = stripFreeSpacing(wrapped.group(1)!);
+    caseSensitive = false;
+  } else if (pattern.startsWith('(?i)')) {
+    source = pattern.substring(4);
+    caseSensitive = false;
+  } else if (pattern.startsWith('(?x)')) {
+    source = stripFreeSpacing(pattern.substring(4));
+  } else {
+    source = pattern;
   }
-  if (pattern.startsWith('(?i)')) {
-    return NormalizedPattern(_stripAtomicGroups(pattern.substring(4)), caseSensitive: false);
-  }
-  if (pattern.startsWith('(?x)')) {
-    return NormalizedPattern(
-      _stripAtomicGroups(stripFreeSpacing(pattern.substring(4))),
-      caseSensitive: true,
-    );
-  }
-  return NormalizedPattern(_stripAtomicGroups(pattern), caseSensitive: true);
+
+  final stripped = _stripAtomicGroups(source);
+  final unicode = _unicodeConstruct.hasMatch(stripped);
+  return NormalizedPattern(
+    unicode ? _resolveUnicode(stripped) : stripped,
+    caseSensitive: caseSensitive,
+    unicode: unicode,
+  );
 }
+
+final _unicodeConstruct = RegExp(r'\\[pP]\{|\\x\{');
+
+/// Rewrites a pattern that uses `\p{...}` or `\x{...}` for Dart's Unicode
+/// mode, the only mode that understands either. Outside it, `[\p{L}_]` is
+/// silently read as the literal characters `p`, `{`, `L`, `}` and `_`, so an
+/// identifier rule compiles but matches almost no identifiers.
+///
+/// Unicode mode spells a code point `\u{...}`, and rejects an escape of any
+/// character that didn't need one (`\"`), so those lose their backslash.
+String _resolveUnicode(String pattern) {
+  final out = StringBuffer();
+  var inClass = false;
+  for (var i = 0; i < pattern.length; i++) {
+    final char = pattern[i];
+    if (char != '\\' || i + 1 == pattern.length) {
+      if (char == '[') inClass = true;
+      if (char == ']') inClass = false;
+      out.write(char);
+      continue;
+    }
+    final escaped = pattern[++i];
+    if (escaped == 'x' && pattern.startsWith('{', i + 1)) {
+      out.write(r'\u');
+    } else if (_meaningfulEscape.hasMatch(escaped) ||
+        (inClass && escaped == '-')) {
+      out.write('\\$escaped');
+    } else {
+      out.write(escaped);
+    }
+  }
+  return out.toString();
+}
+
+final _meaningfulEscape = RegExp(r'[A-Za-z0-9^$\\.*+?()\[\]{}|/]');
 
 String _stripAtomicGroups(String pattern) =>
     _resolvePosixClasses(_stripPossessiveQuantifier(pattern.replaceAll('(?>', '(?:')));

@@ -31,12 +31,14 @@ RegExp? resolveBackreferencedPattern(
   String pattern,
   Match groups, {
   bool caseSensitive = true,
+  bool unicode = false,
 }) {
   try {
     return RegExp(
       substituteBackreferences(pattern, groups),
       multiLine: true,
       caseSensitive: caseSensitive,
+      unicode: unicode,
     );
   } catch (_) {
     return null;
