@@ -29,10 +29,12 @@ logging.handlers math mimetypes multiprocessing numbers operator os os.path
 pathlib pickle platform pprint queue random re secrets select shelve shlex
 shutil signal smtplib socket sqlite3 ssl stat statistics string struct
 subprocess sys sysconfig tempfile textwrap threading time timeit tkinter
-tkinter.filedialog tkinter.font tkinter.messagebox tkinter.simpledialog
+tkinter.colorchooser tkinter.constants tkinter.dnd tkinter.filedialog
+tkinter.font tkinter.messagebox tkinter.scrolledtext tkinter.simpledialog
 tkinter.ttk token tokenize traceback turtle types typing unicodedata unittest
 unittest.mock urllib urllib.error urllib.parse urllib.request uuid warnings
-weakref webbrowser xml xml.etree xml.etree.ElementTree zipfile zlib zoneinfo
+weakref webbrowser xml xml.dom xml.dom.minidom xml.etree xml.etree.ElementTree
+xml.sax zipfile zlib zoneinfo
 """.split()
 
 # Built-in types whose methods are known (`str.lower`).

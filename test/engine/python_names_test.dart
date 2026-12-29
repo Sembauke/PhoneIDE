@@ -99,7 +99,9 @@ void main() {
           'b = B()\nb.«a»', [function]);
     });
 
-    test('of an enum', () {
+    test('of an enum, also where they are defined', () {
+      check('from enum import Enum\nclass C(Enum):\n  «red» = 1\nC.«red»',
+          [constant, constant]);
       check('from enum import Enum\nclass Color(Enum):\n  red = 1\n'
           'Color.«red»', [constant]);
     });
@@ -123,6 +125,9 @@ void main() {
     });
 
     test('from elsewhere go by how they are written and used', () {
+      check('from django.db import models\n'
+          'class A(models.«Model»): x = models.«CharField»()\n'
+          'models.«go»(models.«CASCADE»)', [type, type, function, constant]);
       check('import numpy as np\n«np».«zeros»(3); np.«ndarray»; np.«DataFrame»',
           [module, function, variable, type]);
       check('from flask import Flask, request, jsonify\n'
@@ -156,6 +161,36 @@ void main() {
         check('$broken$rest', [function]);
       });
     }
+
+    test('a block header without its closing bracket still has a block', () {
+      check('def add(«a», «b»\n    «total» = a + b\n    print(«total»)',
+          [variable, variable, variable, variable]);
+      check('for i in range(3\n    if i > 1:\n        n = i\n«n»', [variable]);
+      check('class Dog(Animal\n    «MAX» = 3', [constant]);
+      // Not where the header itself goes on.
+      check('if any(x\n    for «x» in y', [variable]);
+    });
+
+    test(r'a half-typed \N{ ends with its string', () {
+      check('x = f"\\N{BUL"\n«y» = len(«x»)\nprint({«y»})',
+          [variable, variable, variable]);
+    });
+
+    test('neither endless nesting nor repetition is a problem', () {
+      final watch = Stopwatch()..start();
+      for (final code in [
+        'class A: ' * 20000,
+        'if x: ' * 20000,
+        'f"${'{a:' * 20000}',
+        'x${'.a' * 20000}',
+        [for (var i = 0; i < 9000; i++) 'class C$i(C${i - 1}): pass\nC$i.m']
+            .join('\n'),
+        'class A:\n  def f(self):\n${'    self.a = None\n' * 9000}',
+      ]) {
+        pythonNames(code);
+      }
+      expect(watch.elapsedMilliseconds, lessThan(5000));
+    });
 
     test('nothing fails, whatever is cut off', () {
       const code = '@deco(1)\nasync def f[T: int](a, *b: T, c=1, **d) -> x:\n'

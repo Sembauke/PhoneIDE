@@ -97,6 +97,25 @@ const _keywords = [
 const _statementKeywords = 18;
 
 final _ids = {for (final (i, word) in _keywords.indexed) word: i};
+
+/// What a block's header starts with.
+final _headers = {
+  for (final word in [
+    'async', 'class', 'def', 'elif', 'except', 'for', 'if', 'while', 'with', //
+  ])
+    _ids[word]!,
+};
+
+/// Words with more of the same expression on both sides.
+final _continuing = {
+  for (final word in [
+    'and', 'as', 'else', 'for', 'if', 'in', 'is', 'not', 'or', //
+  ])
+    _ids[word]!,
+};
+
+const _startsLine = {_newline, _indent, _dedent, _semicolon};
+
 final int _kAs = _ids['as']!;
 final int _kAsync = _ids['async']!;
 final int _kClass = _ids['class']!;
@@ -116,6 +135,7 @@ final int _kWith = _ids['with']!;
 /// Deeper than this, Python itself gives up too.
 const _maxBrackets = 200;
 const _maxIndents = 100;
+const _maxSpecs = 20;
 
 class _Tokens {
   _Tokens(this.text);
@@ -176,6 +196,9 @@ class _Tokenizer {
   final _indents = <int>[0];
   int _at = 0;
   int _ignoredBrackets = 0;
+
+  /// How many format specs there are around the current position.
+  int _specs = 0;
 
   int _code(int offset) =>
       offset < text.length ? text.codeUnitAt(offset) : -1;
@@ -244,9 +267,9 @@ class _Tokenizer {
     _at = next < 0 ? text.length : next;
   }
 
-  /// Whether the line that starts at [offset], inside a bracket that is never
-  /// closed, looks like the next statement.
-  bool _startsStatement(int offset) {
+  /// Whether the line that starts at [offset], inside a bracket [open] that is
+  /// never closed, looks like the next statement.
+  bool _startsStatement(int offset, int open) {
     var column = 0;
     var at = offset;
     for (;; at++) {
@@ -268,7 +291,36 @@ class _Tokenizer {
       end++;
     }
     final id = _ids[text.substring(at, end)];
-    return id != null && id < _statementKeywords;
+    if (id != null) {
+      if (id < _statementKeywords) return true;
+      // Part of a comprehension, unless a block follows.
+      final block = (id == _kFor || id == _kIf) && _endsInColon(end);
+      return (block || !_continuing.contains(id)) && _endsHeader(open);
+    }
+    return (end > at || c == 0x22 || c == 0x27) && _endsHeader(open);
+  }
+
+  bool _endsInColon(int offset) {
+    final next = text.indexOf('\n', offset);
+    return text
+        .substring(offset, next < 0 ? text.length : next)
+        .trimRight()
+        .endsWith(':');
+  }
+
+  /// Whether a line that was read up to here, with the unclosed bracket [open]
+  /// in it, can be the whole header of a block: `def add(a, b`. The indented
+  /// line after it is then the block's first.
+  bool _endsHeader(int open) {
+    final last = tokens.type.last;
+    if (last != _name && last != _literal && last != _close) return false;
+    if (last == _name && _continuing.contains(tokens.value.last)) return false;
+    var first = open;
+    while (first > 0 && !_startsLine.contains(tokens.type[first - 1])) {
+      first--;
+    }
+    return tokens.type[first] == _name &&
+        _headers.contains(tokens.value[first]);
   }
 
   /// Reads one token, or skips a space. In a field of an f-string, [field] is
@@ -285,7 +337,7 @@ class _Tokenizer {
         if (known.isEmpty || field != null) return;
         final first = _brackets
             .indexWhere((open) => known.contains(tokens.start[open]));
-        if (first < 0 || !_startsStatement(_at)) return;
+        if (first < 0 || !_startsStatement(_at, _brackets[first])) return;
         _closeAll(0);
       }
       _ignoredBrackets = 0;
@@ -491,8 +543,13 @@ class _Tokenizer {
       if (c == 0x5c) {
         // `\{` is a backslash and a field; `\N{...}` is one character.
         if (!raw && _code(_at + 1) == 0x4e && _code(_at + 2) == 0x7b) {
-          final close = text.indexOf('}', _at);
-          _at = close < 0 ? text.length : close + 1;
+          _at += 3;
+          while (_isNamePart(_code(_at)) ||
+              _code(_at) == 0x20 ||
+              _code(_at) == 0x2d) {
+            _at++;
+          }
+          if (_code(_at) == 0x7d) _at++;
         } else {
           final next = _code(_at + 1);
           _at += next == 0x7b || next == 0x7d ? 1 : 2;
@@ -550,10 +607,12 @@ class _Tokenizer {
         if (c == 0x3a) {
           close();
           _at++;
-          if (!_formattedText(quote,
-              triple: triple, raw: raw, spec: true, oneLine: oneLine)) {
-            return false;
-          }
+          if (_specs >= _maxSpecs) return false;
+          _specs++;
+          final closed = _formattedText(quote,
+              triple: triple, raw: raw, spec: true, oneLine: oneLine);
+          _specs--;
+          if (!closed) return false;
           _at++;
           return true;
         }
@@ -606,6 +665,9 @@ class _Class {
   /// What methods assign to `self.name`.
   final attributes = <int, List<_Binding>>{};
   bool? isEnum;
+
+  /// The one of [attributes] that tells what each name is, once known.
+  final telling = <int, _Binding>{};
 }
 
 enum _BindingKind { def, classDef, type, module, from, parameter, value, other }
@@ -717,6 +779,10 @@ const _type = _Entity(PythonNameKind.type);
 const _variable = _Entity(PythonNameKind.variable);
 const _constant = _Entity(PythonNameKind.constant);
 
+/// Imported, but nothing tells what it is. Not const, or it would be the same
+/// object as [_unknown].
+final _imported = _Entity(PythonNameKind.unknown);
+
 /// Part of an expression: a name, or a member of [base].
 class _Node {
   const _Node(this.token, [this.base]) : shape = _Shape.name;
@@ -809,6 +875,9 @@ class _Analyzer {
 
   int _at = 0;
   int _depth = 0;
+
+  /// How many statements there are around the current one.
+  int _nesting = 0;
 
   late final int _matchWord = tokens.numberOf('match');
   late final int _case = tokens.numberOf('case');
@@ -978,6 +1047,16 @@ class _Analyzer {
   }
 
   void _statement(_Scope scope) {
+    if (_nesting >= _maxBrackets) {
+      if (_types[_at] != _end) _at++;
+      return;
+    }
+    _nesting++;
+    _readStatement(scope);
+    _nesting--;
+  }
+
+  void _readStatement(_Scope scope) {
     switch (_types[_at]) {
       case _newline || _semicolon || _dedent:
         _at++;
@@ -1253,7 +1332,10 @@ class _Analyzer {
     for (final (from, to) in _split(_comma, i, last)) {
       if (from >= to) continue;
       if (_types[from] == _star) {
-        if (module != null) scope.stars.add(module);
+        // Nothing is known about other modules.
+        if (_moduleNames(module) != null && !scope.stars.contains(module)) {
+          scope.stars.add(module!);
+        }
         continue;
       }
       if (!_isName(from)) continue;
@@ -1501,8 +1583,10 @@ class _Analyzer {
     }
     for (final binding
         in function?.bindings[_values[i]]?._all ?? const <_Binding>[]) {
+      // Parameters come before anything in the body.
+      if (binding.kind != _BindingKind.parameter) return;
       final cls = binding.cls;
-      if (binding.kind == _BindingKind.parameter && cls != null) {
+      if (cls != null) {
         (cls.attributes[_values[i + 2]] ??= []).add(make()..wraps = false);
         return;
       }
@@ -1756,13 +1840,22 @@ class _Analyzer {
             (_moduleNames(path) != null || _importedPaths.contains(path))) {
           return _Entity(PythonNameKind.module, module: path);
         }
-        return _byConvention(imported, _called.contains(binding.renamed));
+        final entity =
+            _byConvention(imported, _called.contains(binding.renamed));
+        return identical(entity, _unknown) ? _imported : entity;
       case _BindingKind.parameter:
         return _Entity(PythonNameKind.variable,
             cls: binding.cls ?? _annotated(binding));
       case _BindingKind.other:
         return _isCapitals(name) ? _constant : _variable;
       case _BindingKind.value:
+        final scope = binding.scope;
+        if (scope != null &&
+            scope.kind == _ScopeKind.classBody &&
+            !name.startsWith('_') &&
+            _isEnum(scope.owner!)) {
+          return _constant;
+        }
         var entity = _variable;
         final annotation = binding.annotation;
         if (annotation != null && _dottedEnd(annotation) == 'TypeAlias') {
@@ -1854,12 +1947,15 @@ class _Analyzer {
   }
 
   _Entity _evaluate(_Node node, _Scope scope) {
-    if (node.shape != _Shape.name) return _unknown;
+    if (node.shape != _Shape.name || _depth > _maxBrackets) return _unknown;
     final base = node.base;
     if (base == null) {
       return _resolve(scope, _values[node.token], tokens.start[node.token]);
     }
-    return _attribute(_evaluate(base, scope), _values[node.token], false);
+    _depth++;
+    final entity = _evaluate(base, scope);
+    _depth--;
+    return _attribute(entity, _values[node.token], false);
   }
 
   _Entity _attribute(_Entity base, int name, bool called) {
@@ -1880,6 +1976,11 @@ class _Analyzer {
       final entity = _member(cls, name, {});
       if (entity != null) return entity;
     }
+    if (identical(base, _imported)) {
+      // Perhaps a module: `models.Model`.
+      final entity = _byConvention(text, called);
+      if (entity.isType) return entity;
+    }
     if (called ||
         base.isType && (_builtinMethods[base.builtin]?.contains(text) ?? false)) {
       return _function;
@@ -1888,7 +1989,7 @@ class _Analyzer {
   }
 
   _Entity? _member(_Class cls, int name, Set<_Class> seen) {
-    if (!seen.add(cls)) return null;
+    if (seen.length > _maxBrackets || !seen.add(cls)) return null;
     final bindings = cls.scope.bindings[name];
     if (bindings != null) {
       final binding = bindings.telling.last;
@@ -1903,7 +2004,7 @@ class _Analyzer {
     final attributes = cls.attributes[name];
     if (attributes != null) {
       return _entity(
-          attributes.lastWhere((b) => !b.isNone,
+          cls.telling[name] ??= attributes.lastWhere((b) => !b.isNone,
               orElse: () => attributes.last),
           name);
     }
@@ -1923,6 +2024,14 @@ class _Analyzer {
     final known = cls.isEnum;
     if (known != null) return known;
     cls.isEnum = false; // Until proven otherwise, also for loops.
+    if (_depth > _maxBrackets) return false;
+    _depth++;
+    final isEnum = _hasEnumBase(cls);
+    _depth--;
+    return cls.isEnum = isEnum;
+  }
+
+  bool _hasEnumBase(_Class cls) {
     for (final (i, end) in cls.bases) {
       final node = _parse(i, end);
       if (node == null) continue;
@@ -1932,7 +2041,7 @@ class _Analyzer {
               library.$1 == 'enum' &&
               _enums.contains(library.$2) ||
           entity.isType && entity.cls != null && _isEnum(entity.cls!)) {
-        return cls.isEnum = true;
+        return true;
       }
     }
     return false;

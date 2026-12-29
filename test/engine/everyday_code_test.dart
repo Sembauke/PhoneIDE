@@ -161,6 +161,18 @@ void main() {
       });
     }
 
+    // The text repeats, so where each part of the match is takes a second look.
+    test('self-closing SVG shapes are tags', () {
+      for (final shape in ['circle', 'path', 'rect']) {
+        final code = '<svg><$shape x="1 1" y="1" /></svg>';
+        final token = _tokenizeLines(registry.grammarForLanguage('html')!, code)
+            .single
+            .firstWhere((token) => token.start == code.indexOf(shape));
+        expect(token.end, token.start + shape.length);
+        expect(token.scopes.last, 'entity.name.tag.html');
+      }
+    });
+
     test('class names are types', () {
       const code = 'class Animal extends Base {';
       expect(scopeOf('javascript', code, 'Animal'), startsWith('entity.name.'));

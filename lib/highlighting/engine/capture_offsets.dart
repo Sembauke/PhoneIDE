@@ -153,10 +153,12 @@ Map<int, GroupSpan>? _locateGroups(RegExpMatch match, int groups) {
   return result;
 }
 
-/// Turns every capturing group `(x)` into `((?=([^]*))x)`, so that group n
-/// becomes group 2n-1, followed by one that holds the rest of the text.
+/// Turns every capturing group `(x|y)` into `((?=([^]*))(?:x|y))`, so that
+/// group n becomes group 2n-1, followed by one that holds the rest of the text.
 String _addPositions(String pattern) {
   final out = StringBuffer();
+  // For every open bracket, whether it is a capturing group's.
+  final capturing = <bool>[];
   var inClass = false;
   for (var i = 0; i < pattern.length; i++) {
     final char = pattern[i];
@@ -178,15 +180,17 @@ String _addPositions(String pattern) {
     } else if (char == '[') {
       inClass = true;
     } else if (char == '(') {
-      if (!pattern.startsWith('?', i + 1)) {
-        out.write('(?=([^]*))');
-      } else {
-        final name = _groupName.matchAsPrefix(pattern, i);
-        if (name != null) {
-          out.write('${name[0]!.substring(1)}(?=([^]*))');
-          i += name[0]!.length - 1;
-        }
+      final name = _groupName.matchAsPrefix(pattern, i);
+      if (name != null) {
+        out.write(name[0]!.substring(1));
+        i += name[0]!.length - 1;
       }
+      capturing.add(name != null || !pattern.startsWith('?', i + 1));
+      if (capturing.last) out.write('(?=([^]*))(?:');
+    } else if (char == ')' &&
+        capturing.isNotEmpty &&
+        capturing.removeLast()) {
+      out.write(')');
     }
   }
   return out.toString();
