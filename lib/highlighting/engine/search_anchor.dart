@@ -26,6 +26,8 @@
 /// position per open region and resolves matches against it.
 library;
 
+import 'package:flutter/foundation.dart';
+
 enum SearchAnchor {
   /// No `\G`: resolved by an ordinary forward search from the current
   /// position, same as any other pattern.
@@ -103,12 +105,21 @@ class AnchoredPattern {
 
   final RegExp? regex;
   final SearchAnchor anchor;
+}
 
-  /// Finds this pattern's match at or after [pos] in [line], honoring its
-  /// anchor against [anchorPosition] (the enclosing frame's own `\G`, i.e.
-  /// where its `begin` match ended -- see [searchAnchored]).
-  RegExpMatch? search(String line, int pos, int? anchorPosition) =>
-      searchAnchored(regex, anchor, line, pos, anchorPosition);
+/// Debug builds only: how many characters forward searches have covered, so
+/// tests can check that the total grows in step with a line's length.
+@visibleForTesting
+int debugSearchedCharacters = 0;
+
+RegExpMatch? _searchForward(RegExp regex, String line, int start) {
+  final iterator = regex.allMatches(line, start).iterator;
+  final match = iterator.moveNext() ? iterator.current : null;
+  assert(() {
+    debugSearchedCharacters += (match?.start ?? line.length) - start;
+    return true;
+  }());
+  return match;
 }
 
 /// Finds [regex]'s match at or after [pos] in [line], honoring [anchor]
@@ -128,8 +139,7 @@ RegExpMatch? searchAnchored(
   if (regex == null) return null;
   switch (anchor) {
     case SearchAnchor.none:
-      final iterator = regex.allMatches(line, pos).iterator;
-      return iterator.moveNext() ? iterator.current : null;
+      return _searchForward(regex, line, pos);
     case SearchAnchor.exactPosition:
       if (anchorPosition == null || pos != anchorPosition) return null;
       // RegExp.matchAsPrefix is declared via Pattern as `Match?`, but its
@@ -137,9 +147,19 @@ RegExpMatch? searchAnchored(
       // allMatches do.
       return regex.matchAsPrefix(line, pos) as RegExpMatch?;
     case SearchAnchor.excludingPosition:
-      final start = (anchorPosition != null && pos == anchorPosition) ? pos + 1 : pos;
+      final start = (anchorPosition != null && pos == anchorPosition)
+          ? codePointBoundary(line, pos + 1)
+          : pos;
       if (start > line.length) return null;
-      final iterator = regex.allMatches(line, start).iterator;
-      return iterator.moveNext() ? iterator.current : null;
+      return _searchForward(regex, line, start);
   }
+}
+
+/// [offset], or the position after it if it falls between the two halves of
+/// a surrogate pair (an emoji, say) in [text].
+int codePointBoundary(String text, int offset) {
+  if (offset <= 0 || offset >= text.length) return offset;
+  final splitsPair = (text.codeUnitAt(offset) & 0xFC00) == 0xDC00 &&
+      (text.codeUnitAt(offset - 1) & 0xFC00) == 0xD800;
+  return splitsPair ? offset + 1 : offset;
 }

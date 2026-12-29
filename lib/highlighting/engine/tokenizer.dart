@@ -130,8 +130,6 @@ LineTokenizeResult tokenizeLine(
     for (final frame in startState.frames)
       frame.anchorPosition == null ? frame : frame._withAnchorPosition(null),
   ];
-  final tokens = <Token>[];
-  var pos = 0;
 
   // Grammars routinely use a literal `\n` (or `$`) in an `end` pattern to
   // mean "to the end of the line" -- a plain single-line comment is exactly
@@ -141,121 +139,343 @@ LineTokenizeResult tokenizeLine(
   // after it. Scanning against the real line plus one synthetic `\n` lets
   // those patterns match as intended; [realLength] clamps every emitted
   // token back to the text that's actually there, after the loop.
-  final scanLine = '$line\n';
   final realLength = line.length;
-
-  while (pos <= realLength) {
-    final enclosingScopes = _scopesOf(frames);
-    final activeFrame = frames.isEmpty ? null : frames.last;
-    final candidates = activeFrame == null ? grammar.topLevel : activeFrame.leaf.nested;
-    final found = _findEarliestMatch(
-      scanLine,
-      pos,
-      candidates,
-      activeFrame?.endRegex,
-      activeFrame?.leaf.endAnchor ?? SearchAnchor.none,
-      activeFrame?.anchorPosition,
-    );
-
-    if (found == null) {
-      if (pos < realLength) tokens.add(Token(pos, realLength, enclosingScopes));
-      break;
-    }
-
-    if (found.start > pos) {
-      tokens.add(Token(pos, found.start, enclosingScopes));
-    }
-
-    if (found.isEnd) {
-      // A zero-width `end` (a lookahead, as CSS's selector/property regions
-      // use to stop without consuming what follows) can't loop forever
-      // here even without forcing `pos` forward: popping shrinks the
-      // frame stack, so this can only repeat a bounded number of times.
-      final frame = frames.removeLast();
-      _emitCaptures(
-        tokens,
-        found.match,
-        frame.scopeName,
-        frame.leaf.endCaptures,
-        frame.leaf.endGroupParents,
-        _scopesOf(frames),
-      );
-      pos = found.match.end;
-    } else if (found.leaf is CompiledMatch) {
-      final leaf = found.leaf as CompiledMatch;
-      _emitCaptures(
-        tokens,
-        found.match,
-        leaf.rule.scopeName,
-        leaf.captures,
-        leaf.groupParents,
-        enclosingScopes,
-      );
-      pos = found.match.end;
-      // Unlike begin/end, nothing changes the matching context here: a
-      // zero-width match rule would otherwise match identically forever.
-      if (pos <= found.start) pos = found.start + 1;
-    } else {
-      final leaf = found.leaf as CompiledBeginEnd;
-      final rule = leaf.rule;
-      final resolvedScopeName = _resolveName(rule.scopeName, found.match);
-      final resolvedContentScopeName = _resolveName(rule.contentScopeName, found.match);
-      _emitCaptures(
-        tokens,
-        found.match,
-        resolvedScopeName,
-        leaf.beginCaptures,
-        leaf.beginGroupParents,
-        enclosingScopes,
-      );
-
-      final RegExp? endRegex;
-      final String endPatternKey;
-      if (leaf.staticEndPattern != null) {
-        endRegex = leaf.staticEndPattern;
-        endPatternKey = leaf.endPatternSource;
-      } else {
-        endPatternKey = substituteBackreferences(leaf.endPatternSource, found.match);
-        endRegex = resolveBackreferencedPattern(
-          leaf.endPatternSource,
-          found.match,
-          caseSensitive: leaf.endCaseSensitive,
-          unicode: leaf.endUnicode,
-        );
-      }
-      // A zero-width `begin` (CSS again: selectors/properties start with a
-      // lookahead) is fine on its own, since the pushed frame's own nested
-      // patterns take over next iteration under a different context. Only
-      // a grammar whose rules can enter each other with no width at all,
-      // forever, needs stopping: cap the depth rather than forcing `pos`
-      // forward, which would otherwise skip real content (the bug this
-      // comment is guarding against was exactly that).
-      if (frames.length >= _maxFrameDepth) {
-        if (pos < realLength) tokens.add(Token(pos, realLength, enclosingScopes));
-        pos = realLength + 1;
-        break;
-      }
-      frames.add(Frame(
-        leaf: leaf,
-        endRegex: endRegex,
-        endPatternKey: endPatternKey,
-        scopeName: resolvedScopeName,
-        contentScopeName: resolvedContentScopeName,
-        anchorPosition: found.match.end,
-      ));
-      pos = found.match.end;
-    }
-  }
+  final tokens = <Token>[];
+  _Scanner('$line\n', tokens).scan(
+    start: 0,
+    end: realLength,
+    rootCandidates: grammar.topLevel,
+    rootScopes: const [],
+    frames: frames,
+  );
 
   final clamped = <Token>[];
   for (final token in tokens) {
     if (token.start >= realLength) continue;
-    final end = token.end > realLength ? realLength : token.end;
-    if (end <= token.start) continue;
-    clamped.add(end == token.end ? token : Token(token.start, end, token.scopes));
+    // A pattern outside Unicode mode can match half of a surrogate pair.
+    // Moving every boundary off the middle of one the same way keeps tokens
+    // adjacent, and never splits an emoji into two unpaintable strings.
+    final start = codePointBoundary(line, token.start);
+    final end = codePointBoundary(
+        line, token.end > realLength ? realLength : token.end);
+    if (end <= start) continue;
+    clamped.add(start == token.start && end == token.end
+        ? token
+        : Token(start, end, token.scopes));
   }
 
   return LineTokenizeResult(clamped, TokenizerState(frames));
+}
+
+/// How deeply a capture's own patterns can contain captures with patterns.
+const _maxCaptureDepth = 8;
+
+/// Scans one line, or the part of one that a capture with patterns of its
+/// own covers, appending to [tokens].
+class _Scanner {
+  _Scanner(this.text, this.tokens, {this.captureDepth = 0});
+
+  final String text;
+  final List<Token> tokens;
+  final int captureDepth;
+
+  /// The last search made with each pattern. Where a pattern next matches
+  /// depends only on [text], so a match still ahead of the scan position, or
+  /// the lack of one, stays the answer as the position moves forward.
+  /// Without this, every token would search the whole rest of the line again
+  /// with every pattern that isn't in it: quadratic in the line's length.
+  final Map<RegExp, RegExpMatch?> _searches = Map.identity();
+
+  RegExpMatch? _search(
+      RegExp? regex, SearchAnchor anchor, int pos, int? anchorPosition) {
+    if (regex == null) return null;
+    if (anchor == SearchAnchor.exactPosition) {
+      return searchAnchored(regex, anchor, text, pos, anchorPosition);
+    }
+    final cached = _searches[regex];
+    if (cached == null) {
+      if (_searches.containsKey(regex)) return null;
+    } else if (cached.start > pos ||
+        (cached.start == pos &&
+            (anchor == SearchAnchor.none || pos != anchorPosition))) {
+      return cached;
+    }
+    final match = searchAnchored(regex, anchor, text, pos, anchorPosition);
+    // A search that had to skip its own anchor position would be wrong for
+    // another region that isn't anchored there.
+    if (anchor == SearchAnchor.none || pos != anchorPosition) {
+      _searches[regex] = match;
+    }
+    return match;
+  }
+
+  /// Scans from [start] to [end], updating [frames] with the regions opened
+  /// and closed on the way. [rootCandidates] apply while none are open.
+  void scan({
+    required int start,
+    required int end,
+    required List<CompiledLeaf> rootCandidates,
+    required List<String> rootScopes,
+    required List<Frame> frames,
+  }) {
+    List<String> currentScopes() => [...rootScopes, ..._scopesOf(frames)];
+    var pos = start;
+
+    while (pos <= end) {
+      final enclosingScopes = currentScopes();
+      final activeFrame = frames.isEmpty ? null : frames.last;
+      final found = _findEarliestMatch(
+        pos,
+        activeFrame == null ? rootCandidates : activeFrame.leaf.nested,
+        activeFrame?.endRegex,
+        activeFrame?.leaf.endAnchor ?? SearchAnchor.none,
+        activeFrame?.anchorPosition,
+      );
+
+      if (found == null) {
+        if (pos < end) tokens.add(Token(pos, end, enclosingScopes));
+        break;
+      }
+
+      if (found.start > pos) {
+        tokens.add(Token(pos, found.start, enclosingScopes));
+      }
+      final matchEnd = codePointBoundary(text, found.match.end);
+
+      if (found.isEnd) {
+        // A zero-width `end` (a lookahead, as CSS's selector/property regions
+        // use to stop without consuming what follows) can't loop forever
+        // here even without forcing `pos` forward: popping shrinks the
+        // frame stack, so this can only repeat a bounded number of times.
+        final frame = frames.removeLast();
+        _emitCaptures(
+          found.match,
+          frame.scopeName,
+          frame.leaf.endCaptures,
+          frame.leaf.endGroupParents,
+          currentScopes(),
+        );
+        pos = matchEnd;
+      } else if (found.leaf is CompiledMatch) {
+        final leaf = found.leaf as CompiledMatch;
+        _emitCaptures(
+          found.match,
+          leaf.rule.scopeName,
+          leaf.captures,
+          leaf.groupParents,
+          enclosingScopes,
+        );
+        // Unlike begin/end, nothing changes the matching context here: a
+        // zero-width match rule would otherwise match identically forever.
+        pos = matchEnd > found.start
+            ? matchEnd
+            : codePointBoundary(text, found.start + 1);
+      } else {
+        final leaf = found.leaf as CompiledBeginEnd;
+        final rule = leaf.rule;
+        final resolvedScopeName = _resolveName(rule.scopeName, found.match);
+        final resolvedContentScopeName =
+            _resolveName(rule.contentScopeName, found.match);
+        _emitCaptures(
+          found.match,
+          resolvedScopeName,
+          leaf.beginCaptures,
+          leaf.beginGroupParents,
+          enclosingScopes,
+        );
+
+        final RegExp? endRegex;
+        final String endPatternKey;
+        if (leaf.staticEndPattern != null) {
+          endRegex = leaf.staticEndPattern;
+          endPatternKey = leaf.endPatternSource;
+        } else {
+          endPatternKey =
+              substituteBackreferences(leaf.endPatternSource, found.match);
+          endRegex = resolveBackreferencedPattern(
+            leaf.endPatternSource,
+            found.match,
+            caseSensitive: leaf.endCaseSensitive,
+            unicode: leaf.endUnicode,
+          );
+        }
+        // A zero-width `begin` (CSS again: selectors/properties start with a
+        // lookahead) is fine on its own, since the pushed frame's own nested
+        // patterns take over next iteration under a different context. Only
+        // a grammar whose rules can enter each other with no width at all,
+        // forever, needs stopping: cap the depth rather than forcing `pos`
+        // forward, which would otherwise skip real content (the bug this
+        // comment is guarding against was exactly that).
+        if (frames.length >= _maxFrameDepth) {
+          if (matchEnd < end) tokens.add(Token(matchEnd, end, enclosingScopes));
+          break;
+        }
+        frames.add(Frame(
+          leaf: leaf,
+          endRegex: endRegex,
+          endPatternKey: endPatternKey,
+          scopeName: resolvedScopeName,
+          contentScopeName: resolvedContentScopeName,
+          anchorPosition: matchEnd,
+        ));
+        pos = matchEnd;
+      }
+    }
+  }
+
+  _Found? _findEarliestMatch(
+    int pos,
+    List<CompiledLeaf> candidates,
+    RegExp? endPattern,
+    SearchAnchor endAnchor,
+    int? anchorPosition,
+  ) {
+    RegExpMatch? bestMatch;
+    CompiledLeaf? bestLeaf;
+    var bestIsEnd = false;
+
+    void consider(RegExp? pattern, SearchAnchor anchor, CompiledLeaf? leaf, bool isEnd) {
+      final match = _search(pattern, anchor, pos, anchorPosition);
+      if (match == null) return;
+      final current = bestMatch;
+      if (current == null ||
+          match.start < current.start ||
+          (match.start == current.start && isEnd && !bestIsEnd)) {
+        bestMatch = match;
+        bestLeaf = leaf;
+        bestIsEnd = isEnd;
+      }
+    }
+
+    consider(endPattern, endAnchor, null, true);
+    for (final leaf in candidates) {
+      // Nothing can match earlier than the scan position itself, and (per
+      // consider's own tie-break rule) a later non-end candidate tying at
+      // the same position as an already-found match never replaces it
+      // either -- so once a match sits at exactly pos, every remaining
+      // candidate's answer is already decided and evaluating it is pure
+      // waste. For a grammar with many candidate patterns (TypeScript's
+      // hundreds, next to JavaScript's dozens) and a long run of text that
+      // most of them don't otherwise match anywhere nearby, skipping that
+      // waste is the difference between a line costing roughly what its
+      // first few relevant patterns cost, instead of what *every* candidate
+      // costs.
+      if (bestMatch != null && bestMatch!.start == pos) break;
+      switch (leaf) {
+        case CompiledMatch(:final pattern):
+          consider(pattern.regex, pattern.anchor, leaf, false);
+        case CompiledBeginEnd(:final beginPattern):
+          consider(beginPattern.regex, beginPattern.anchor, leaf, false);
+      }
+    }
+
+    final match = bestMatch;
+    if (match == null) return null;
+    return _Found(match.start, bestIsEnd, bestLeaf, match);
+  }
+
+  /// Emits tokens for [match]: [ruleScopeName] applies to the whole match (a
+  /// `match` rule's own `name`, or a `begin`/`end` rule's `name` for its
+  /// opening/closing delimiter), and [captures] layers further-scoped
+  /// sub-ranges on top, nested correctly since regex capture groups are
+  /// always either nested or disjoint within their match, never partially
+  /// overlapping. A capture with patterns of its own is scanned with those
+  /// instead, like a region that ends where the capture does.
+  void _emitCaptures(
+    RegExpMatch match,
+    String? ruleScopeName,
+    Map<int, CompiledCapture>? captures,
+    Map<int, int> groupParents,
+    List<String> enclosingScopes,
+  ) {
+    final baseScopes = [
+      ...enclosingScopes,
+      ..._scopeParts(ruleScopeName),
+    ];
+
+    if (captures == null || captures.isEmpty) {
+      if (match.end > match.start) tokens.add(Token(match.start, match.end, baseScopes));
+      return;
+    }
+
+    final rootScopes = [
+      ...baseScopes,
+      ..._scopeParts(captures[0]?.scopeName),
+    ];
+    if (_scanCapture(captures[0], match.start, match.end, rootScopes)) return;
+
+    final offsets = resolveGroupOffsets(match, groupParents);
+    final spans = <({int start, int end, CompiledCapture capture})>[];
+    for (final entry in captures.entries) {
+      if (entry.key == 0) continue;
+      final span = offsets[entry.key];
+      if (span == null) continue;
+      spans.add((start: span.start, end: span.end, capture: entry.value));
+    }
+    spans.sort((a, b) {
+      if (a.start != b.start) return a.start.compareTo(b.start);
+      return b.end.compareTo(a.end);
+    });
+
+    if (spans.isEmpty) {
+      if (match.end > match.start) tokens.add(Token(match.start, match.end, rootScopes));
+      return;
+    }
+
+    final stack = <({int end, List<String> scopes})>[
+      (end: match.end, scopes: rootScopes),
+    ];
+    var pos = match.start;
+    for (final span in spans) {
+      // Inside a capture that was already scanned with its own patterns.
+      if (span.start < pos) continue;
+      while (stack.length > 1 && stack.last.end <= span.start) {
+        final closed = stack.removeLast();
+        if (pos < closed.end) tokens.add(Token(pos, closed.end, closed.scopes));
+        pos = closed.end;
+      }
+      if (span.start > pos) {
+        tokens.add(Token(pos, span.start, stack.last.scopes));
+        pos = span.start;
+      }
+      final childScopes = [
+        ...stack.last.scopes,
+        ..._scopeParts(span.capture.scopeName),
+      ];
+      if (_scanCapture(span.capture, span.start, span.end, childScopes)) {
+        pos = span.end;
+        continue;
+      }
+      stack.add((end: span.end, scopes: childScopes));
+    }
+    while (stack.length > 1) {
+      final closed = stack.removeLast();
+      if (pos < closed.end) tokens.add(Token(pos, closed.end, closed.scopes));
+      pos = closed.end;
+    }
+    if (pos < match.end) tokens.add(Token(pos, match.end, rootScopes));
+  }
+
+  /// Scans `[start, end)` with [capture]'s own patterns, if it has any.
+  bool _scanCapture(
+      CompiledCapture? capture, int start, int end, List<String> scopes) {
+    if (capture == null ||
+        start == end ||
+        captureDepth >= _maxCaptureDepth ||
+        capture.nested.isEmpty) {
+      return false;
+    }
+    // Text after the capture is cut off so no pattern can match past its end;
+    // text before it stays, for lookbehinds.
+    _Scanner(text.substring(0, end), tokens, captureDepth: captureDepth + 1).scan(
+      start: start,
+      end: end,
+      rootCandidates: capture.nested,
+      rootScopes: scopes,
+      frames: [],
+    );
+    return true;
+  }
 }
 
 List<String> _scopesOf(List<Frame> frames) => [
@@ -290,134 +510,7 @@ class _Found {
   final RegExpMatch match;
 }
 
-_Found? _findEarliestMatch(
-  String line,
-  int pos,
-  List<CompiledLeaf> candidates,
-  RegExp? endPattern,
-  SearchAnchor endAnchor,
-  int? anchorPosition,
-) {
-  RegExpMatch? bestMatch;
-  CompiledLeaf? bestLeaf;
-  var bestIsEnd = false;
-
-  void consider(RegExp? pattern, SearchAnchor anchor, CompiledLeaf? leaf, bool isEnd) {
-    final match = searchAnchored(pattern, anchor, line, pos, anchorPosition);
-    if (match == null) return;
-    final current = bestMatch;
-    if (current == null ||
-        match.start < current.start ||
-        (match.start == current.start && isEnd && !bestIsEnd)) {
-      bestMatch = match;
-      bestLeaf = leaf;
-      bestIsEnd = isEnd;
-    }
-  }
-
-  consider(endPattern, endAnchor, null, true);
-  for (final leaf in candidates) {
-    // Nothing can match earlier than the scan position itself, and (per
-    // consider's own tie-break rule) a later non-end candidate tying at
-    // the same position as an already-found match never replaces it
-    // either -- so once a match sits at exactly pos, every remaining
-    // candidate's answer is already decided and evaluating it is pure
-    // waste. For a grammar with many candidate patterns (TypeScript's
-    // hundreds, next to JavaScript's dozens) and a long run of text that
-    // most of them don't otherwise match anywhere nearby, skipping that
-    // waste is the difference between a line costing roughly what its
-    // first few relevant patterns cost, instead of what *every* candidate
-    // costs.
-    if (bestMatch != null && bestMatch!.start == pos) break;
-    switch (leaf) {
-      case CompiledMatch(:final pattern):
-        consider(pattern.regex, pattern.anchor, leaf, false);
-      case CompiledBeginEnd(:final beginPattern):
-        consider(beginPattern.regex, beginPattern.anchor, leaf, false);
-    }
-  }
-
-  final match = bestMatch;
-  if (match == null) return null;
-  return _Found(match.start, bestIsEnd, bestLeaf, match);
-}
-
 String? _resolveName(String? name, RegExpMatch match) {
   if (name == null) return null;
   return hasScopeInterpolation(name) ? resolveScopeInterpolation(name, match) : name;
-}
-
-/// Emits tokens for [match]: [ruleScopeName] applies to the whole match (a
-/// `match` rule's own `name`, or a `begin`/`end` rule's `name` for its
-/// opening/closing delimiter), and [captures] layers further-scoped
-/// sub-ranges on top, nested correctly since regex capture groups are
-/// always either nested or disjoint within their match, never partially
-/// overlapping.
-void _emitCaptures(
-  List<Token> out,
-  RegExpMatch match,
-  String? ruleScopeName,
-  Map<int, CompiledCapture>? captures,
-  Map<int, int> groupParents,
-  List<String> enclosingScopes,
-) {
-  final baseScopes = [
-    ...enclosingScopes,
-    ..._scopeParts(ruleScopeName),
-  ];
-
-  if (captures == null || captures.isEmpty) {
-    if (match.end > match.start) out.add(Token(match.start, match.end, baseScopes));
-    return;
-  }
-
-  final offsets = resolveGroupOffsets(match, groupParents);
-  final spans = <({int start, int end, String? scopeName})>[];
-  for (final entry in captures.entries) {
-    if (entry.key == 0) continue;
-    final span = offsets[entry.key];
-    if (span == null) continue;
-    spans.add((start: span.start, end: span.end, scopeName: entry.value.scopeName));
-  }
-  spans.sort((a, b) {
-    if (a.start != b.start) return a.start.compareTo(b.start);
-    return b.end.compareTo(a.end);
-  });
-
-  final rootScopes = [
-    ...baseScopes,
-    ..._scopeParts(captures[0]?.scopeName),
-  ];
-
-  if (spans.isEmpty) {
-    if (match.end > match.start) out.add(Token(match.start, match.end, rootScopes));
-    return;
-  }
-
-  final stack = <({int end, List<String> scopes})>[
-    (end: match.end, scopes: rootScopes),
-  ];
-  var pos = match.start;
-  for (final span in spans) {
-    while (stack.length > 1 && stack.last.end <= span.start) {
-      final closed = stack.removeLast();
-      if (pos < closed.end) out.add(Token(pos, closed.end, closed.scopes));
-      pos = closed.end;
-    }
-    if (span.start > pos) {
-      out.add(Token(pos, span.start, stack.last.scopes));
-      pos = span.start;
-    }
-    final childScopes = [
-      ...stack.last.scopes,
-      ..._scopeParts(span.scopeName),
-    ];
-    stack.add((end: span.end, scopes: childScopes));
-  }
-  while (stack.length > 1) {
-    final closed = stack.removeLast();
-    if (pos < closed.end) out.add(Token(pos, closed.end, closed.scopes));
-    pos = closed.end;
-  }
-  if (pos < match.end) out.add(Token(pos, match.end, rootScopes));
 }
