@@ -172,8 +172,7 @@ class CompiledGrammar {
     }
   }
 
-  AnchoredPattern _compileAnchored(String pattern) {
-    final analyzed = _analyzeFlagsAndAnchor(pattern);
+  AnchoredPattern _compileAnchored(_FlagsAndAnchor analyzed) {
     return AnchoredPattern(
       _compile(analyzed.source, caseSensitive: analyzed.caseSensitive),
       analyzed.anchor,
@@ -232,22 +231,28 @@ class CompiledGrammar {
 
   List<CompiledLeaf> _compileRule(Rule rule, Set<String> visiting) {
     switch (rule) {
+      // Capture groups are always counted in the analyzed source, the one
+      // that's actually compiled: a raw free-spacing pattern's comments can
+      // contain parentheses of their own (`# (ECMAScript 6)`), which would
+      // otherwise be counted as groups the compiled regex doesn't have.
       case MatchRule():
+        final analyzed = _analyzeFlagsAndAnchor(rule.matchPattern);
         return [
           CompiledMatch(
             rule: rule,
-            pattern: _compileAnchored(rule.matchPattern),
+            pattern: _compileAnchored(analyzed),
             captures: _compileCaptures(rule.captures),
-            groupParents: computeGroupParents(rule.matchPattern),
+            groupParents: computeGroupParents(analyzed.source),
           ),
         ];
       case BeginEndRule():
+        final beginAnalyzed = _analyzeFlagsAndAnchor(rule.beginPattern);
         final endAnalyzed = _analyzeFlagsAndAnchor(rule.endPattern);
         final needsDynamicEnd = hasBackreference(endAnalyzed.source);
         return [
           CompiledBeginEnd(
             rule: rule,
-            beginPattern: _compileAnchored(rule.beginPattern),
+            beginPattern: _compileAnchored(beginAnalyzed),
             staticEndPattern: needsDynamicEnd
                 ? null
                 : _compile(endAnalyzed.source, caseSensitive: endAnalyzed.caseSensitive),
@@ -256,8 +261,8 @@ class CompiledGrammar {
             endCaseSensitive: endAnalyzed.caseSensitive,
             beginCaptures: _compileCaptures(rule.beginCaptures),
             endCaptures: _compileCaptures(rule.endCaptures),
-            beginGroupParents: computeGroupParents(rule.beginPattern),
-            endGroupParents: computeGroupParents(rule.endPattern),
+            beginGroupParents: computeGroupParents(beginAnalyzed.source),
+            endGroupParents: computeGroupParents(endAnalyzed.source),
             nested: () =>
                 _flatten(rule.patterns, 'begin-end:${identityHashCode(rule)}'),
           ),
