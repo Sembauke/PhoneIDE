@@ -109,6 +109,7 @@ class EditorState extends State<Editor> {
   final _activeLine = ValueNotifier<int?>(null);
   final _editorFocused = ValueNotifier<bool>(false);
   final _suggestion = ValueNotifier<_ActiveSuggestion?>(null);
+  bool _isSlidingBack = false;
   double _viewportWidth = double.infinity;
   final _widthCache = _ContentWidthCache();
   @visibleForTesting
@@ -326,6 +327,8 @@ class EditorState extends State<Editor> {
     });
   }
 
+  void _rebuild() => setState(() {});
+
   @override
   void didUpdateWidget(Editor oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -343,8 +346,9 @@ class EditorState extends State<Editor> {
       _initializeEditor();
     }
     if (widget.defaultLanguage != oldWidget.defaultLanguage ||
-        !widget.options.showSuggestions) {
-      _showSuggestion(null);
+        !widget.options.showSuggestions ||
+        !widget.options.isEditable) {
+      _showSuggestion(null, notify: false);
     }
     _applySyntaxTheme();
   }
@@ -404,10 +408,10 @@ class EditorState extends State<Editor> {
     if (isLoading) return;
     if (!textChanged && previous.selection != controller.selection) {
       _breakUndoGroup();
-      _showSuggestion(null, notify: false);
+      _showSuggestion(null, changed: position);
     }
     if (textChanged) {
-      _showSuggestion(_findSuggestion(position), notify: false);
+      _showSuggestion(_findSuggestion(position), changed: position);
       _revealSuggestion();
       if (!_performingHistory && _isPython && previous.composing.isCollapsed) {
         _recordUndo(position, previous, current: controller.value);
@@ -698,7 +702,10 @@ class EditorState extends State<Editor> {
       color: widget.options.textColor,
       letterSpacing: 0,
       wordSpacing: 0,
-      fontWeight: FontWeight.w400,
+      // The field makes its text bold, too. It has to be measured like that.
+      fontWeight: MediaQuery.boldTextOf(context)
+          ? FontWeight.bold
+          : FontWeight.w400,
     ));
     // Use the same resolved typography for text, gutters and guides. Prevent
     // TextField from merging another font/fallback after measuring whitespace.

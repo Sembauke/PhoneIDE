@@ -92,7 +92,7 @@ void main() {
   check('jsx', {
     'const a = <bu|': 'tton',
     'const a = <div>\n  <h2>One</|': 'h2>',
-    'const userName = 1;\nconst a = <p>{us|}</p>;': '',
+    'const userName = 1;\nconst a = <p>{us|}</p>;': 'erName',
     'const userName = 1;\nconst a = <p>{us|}': 'erName',
     'const userName = 1;\nconst a = <p>us|': '',
   });
@@ -180,6 +180,55 @@ void main() {
     'if a:\n    x = 1\nelse:\n    text.e|': 'xtend',
     'numbers = 1\nfor nu|': '',
     'class A:\n    def go(self):\n        self.l|': '',
+  });
+
+  // What came out of trying to break it again.
+  check('html', {
+    '<!DOCTYPE html>|': '',
+    '<!DOCTYPE html>\n<html>\n</html>\n</|': '',
+    '<li><a hr|</li>': 'ef="^"',
+    '<p>I <stro|</p>': 'ng',
+    '<a hr|>text</a>': 'ef="^"',
+    '<div>\n  <h1>|</div>': '^</h1>',
+    '<script>doc|</script>': 'ument',
+    '<textarea ro|': 'ws="^"',
+    '<head>\n  <lin|': '',
+    '<head>\n  <li|': '',
+  });
+  check('jsx', {
+    'const a = (\n  <div>\n    <bu|\n  </div>\n);': 'tton',
+    'function Card() {}\nconst a = (\n  <div>\n    <Ca|\n  </div>\n);': 'rd',
+    'const a = (\n  <div>\n    <input pla|\n  </div>\n);': 'ceholder="^"',
+    'const a = (\n  <div>\n    <button onCl|\n  </div>\n);': 'ick={^}',
+    'const a = <input ty| />': 'pe="^"',
+    'const total = 1;\nconst a = () => <p>{page} / {to|}': 'tal',
+  });
+  check('javascript', {
+    'const x = Ma|': 'th',
+    'let done = tr|': 'ue',
+    'class A {\n  constr|\n}': 'uctor',
+    'class A {\n  a() {}\n  sta|\n}': 'tic',
+    'const total = 1;\nitems.forEach(function (item) { log(item, to|': 'tal',
+    'const total = 1;\nconst t = `\${page} / \${to|}`;': 'tal',
+    'item.classList.add|': '',
+    'item.classList.to|': 'ggle',
+    'console.i|': 'nfo',
+    'const x = re|': '',
+    'console.log(wh|)': '',
+  });
+  check('typescript', {
+    'type|': '',
+    'interf|': 'ace',
+    'class A {\n  priv|\n}': 'ate',
+  });
+  check('tsx', {'const [a, b] = useState<st|>': 'ring'});
+  check('python', {
+    'class Dog:\n    def bark(self):\n        se|': 'lf',
+    'class Dog(Animal):\n    def __init__(self):\n        su|': 'per',
+    'total = 1\ndef f(a, b): return g(a, to|)': 'tal',
+    'import json\njson.lo|': 'ads',
+    'import time\ntime.s|': 'leep',
+    'class Dog:\n    def speak(self):\n        pass\n\nd = Dog()\nd.sp|': 'eak',
   });
 
   test('a very long line does not slow it down', () {

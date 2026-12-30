@@ -484,13 +484,18 @@ extension _PythonCommands on EditorState {
           MediaQuery.textScalerOf(context),
           StrutStyle.fromTextStyle(style, forceStrutHeight: true));
       final position = horizontalController.position;
-      final target = width + _contentPadding * 2 >
-              position.pixels + position.viewportDimension
-          ? width + _contentPadding * 2 - position.viewportDimension
-          : width < position.pixels
-              ? math.max(0.0, width - _contentPadding)
-              : position.pixels;
-      horizontalController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+      // From the start of the code, also when the app is right-to-left.
+      final isReversed = axisDirectionIsReversed(position.axisDirection);
+      final most = position.maxScrollExtent;
+      final pixels = isReversed ? most - position.pixels : position.pixels;
+      final target =
+          (width + _contentPadding * 2 > pixels + position.viewportDimension
+                  ? width + _contentPadding * 2 - position.viewportDimension
+                  : width < pixels
+                      ? math.max(0.0, width - _contentPadding)
+                      : pixels)
+              .clamp(0.0, most);
+      horizontalController.jumpTo(isReversed ? most - target : target);
     }
   }
 }

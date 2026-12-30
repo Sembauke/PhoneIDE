@@ -468,11 +468,16 @@ class _DeferredPythonInput {
       }
       state._historyGroups[position] = history.group;
       state._pythonInput.adopt(engine);
+      final hadSuggestion = state._suggestion.value?.position == position;
       state._performingHistory = true;
       try {
         controller.value = _localValue(finalValue, prefix, suffix);
       } finally {
         state._performingHistory = false;
+      }
+      if (hadSuggestion) {
+        state._showSuggestion(state._findSuggestion(position));
+        state._revealSuggestion();
       }
       cancel();
       for (final offer in offers) {

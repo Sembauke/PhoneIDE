@@ -14,6 +14,26 @@ const javaScriptWords = [
   'clearInterval', 'fetch', 'alert', 'prompt', 'confirm', 'do', 'in', 'of',
 ];
 
+/// These can't be a value, or a part of one.
+const javaScriptStatements = {
+  'const', 'let', 'var', 'return', 'if', 'else', 'for', 'while', 'do', //
+  'switch', 'case', 'break', 'continue', 'try', 'catch', 'finally', 'throw',
+  'import', 'export', 'default', 'extends', 'from', 'interface', 'enum',
+  'type', 'declare', 'namespace',
+};
+
+/// What a member of a class can start with.
+const inClass = ['constructor', 'static', 'async', 'get', 'set'];
+const typeScriptInClass = [
+  ...inClass, 'private', 'public', 'readonly', 'protected', 'abstract', //
+  'override', 'declare',
+];
+
+const typeScriptWords = [
+  'interface', 'type', 'enum', 'implements', 'private', 'public', 'readonly', //
+  'protected', 'abstract', 'declare', 'namespace', 'keyof', 'satisfies',
+];
+
 const typeScriptTypes = [
   'string', 'number', 'boolean', 'void', 'null', 'undefined', 'any', //
   'unknown', 'never', 'object', 'Array', 'Promise', 'Record', 'Partial',
@@ -23,21 +43,52 @@ const typeScriptTypes = [
 
 /// By what is before the dot. The empty name is for anything else.
 const javaScriptMembers = {
-  'console': ['log', 'error', 'warn', 'table'],
+  'console': [
+    'log', 'error', 'warn', 'table', 'info', 'clear', 'time', 'timeEnd', //
+    'group', 'groupEnd', 'debug', 'dir', 'count', 'assert', 'trace',
+  ],
   'document': [
     'querySelector', 'getElementById', 'querySelectorAll', 'createElement', //
     'addEventListener', 'body', 'getElementsByClassName', 'title',
+    'getElementsByTagName', 'documentElement', 'head', 'cookie',
+    'createTextNode', 'createDocumentFragment', 'activeElement',
+    'removeEventListener', 'forms', 'location', 'readyState',
+  ],
+  'classList': ['add', 'remove', 'toggle', 'contains', 'replace', 'length'],
+  'window': [
+    'addEventListener', 'location', 'innerWidth', 'innerHeight', 'scrollTo', //
+    'localStorage', 'sessionStorage', 'alert', 'confirm', 'prompt', 'open',
+    'setTimeout', 'setInterval', 'document', 'scrollY', 'scrollX', 'history',
+    'navigator', 'requestAnimationFrame', 'removeEventListener', 'onload',
+    'getComputedStyle', 'matchMedia', 'fetch', 'close',
+  ],
+  'style': [
+    'color', 'display', 'backgroundColor', 'width', 'height', 'transform', //
+    'opacity', 'left', 'top', 'right', 'bottom', 'border', 'margin', 'padding',
+    'fontSize', 'position', 'visibility', 'transition', 'setProperty',
+    'background', 'backgroundImage', 'borderRadius', 'fontWeight', 'textAlign',
+    'cursor', 'zIndex', 'overflow', 'animation', 'marginTop', 'marginLeft',
   ],
   'Math': [
     'random', 'floor', 'round', 'max', 'min', 'ceil', 'abs', 'sqrt', 'pow', //
-    'trunc', 'PI',
+    'trunc', 'PI', 'sin', 'cos', 'tan', 'atan2', 'hypot', 'log', 'log10',
+    'log2', 'sign', 'cbrt', 'exp', 'E',
   ],
-  'Object': ['keys', 'entries', 'values', 'assign', 'freeze', 'fromEntries'],
+  'Object': [
+    'keys', 'entries', 'values', 'assign', 'freeze', 'fromEntries', 'create', //
+    'getPrototypeOf', 'defineProperty', 'getOwnPropertyNames', 'is', 'isFrozen',
+    'prototype', 'seal', 'hasOwn', 'groupBy',
+  ],
   'Array': ['isArray', 'from', 'of'],
   'JSON': ['stringify', 'parse'],
-  'Number': ['isInteger', 'parseFloat', 'parseInt', 'isNaN'],
-  'localStorage': ['getItem', 'setItem', 'removeItem', 'clear'],
-  'Promise': ['all', 'resolve', 'reject', 'race'],
+  'Number': [
+    'isInteger', 'parseFloat', 'parseInt', 'isNaN', 'isFinite', //
+    'MAX_SAFE_INTEGER', 'MIN_SAFE_INTEGER', 'EPSILON', 'MAX_VALUE',
+  ],
+  'localStorage': [
+    'getItem', 'setItem', 'removeItem', 'clear', 'length', 'key', //
+  ],
+  'Promise': ['all', 'resolve', 'reject', 'race', 'allSettled', 'any'],
   '': [
     'length', 'addEventListener', 'textContent', 'push', 'map', 'filter', //
     'forEach', 'includes', 'innerHTML', 'innerText', 'classList', 'style',
@@ -62,8 +113,18 @@ const pythonWords = [
   'min', 'max', 'abs', 'round', 'map', 'filter', 'reversed', 'any', 'all',
   'isinstance', 'type', 'super', 'property', 'staticmethod', 'classmethod',
   'ValueError', 'TypeError', 'KeyError', 'IndexError', 'Exception',
-  '__name__', 'as', 'del',
+  '__name__', 'as', 'del', 'match', 'case', 'iter', 'next', 'hasattr',
+  'getattr', 'setattr', 'chr', 'ord', 'divmod', 'format', 'bytes', 'object',
+  'StopIteration', 'ZeroDivisionError', 'NotImplementedError', 'AttributeError',
+  'FileNotFoundError', 'RuntimeError',
 ];
+
+/// These can't be a value, or a part of one.
+const pythonStatements = {
+  'def', 'return', 'while', 'class', 'import', 'from', 'try', 'except', //
+  'finally', 'raise', 'pass', 'break', 'continue', 'with', 'assert', 'global',
+  'nonlocal', 'elif', 'del', 'match', 'case', 'as',
+};
 
 const pythonMethods = [
   '__init__', '__str__', '__repr__', '__len__', '__eq__', '__add__', //
@@ -78,14 +139,46 @@ const pythonModules = [
 ];
 
 const pythonMembers = {
-  'math': ['sqrt', 'floor', 'ceil', 'pi', 'pow', 'log', 'sin', 'cos'],
-  'random': ['randint', 'choice', 'shuffle', 'random', 'sample', 'uniform'],
+  'math': [
+    'sqrt', 'floor', 'ceil', 'pi', 'pow', 'log', 'sin', 'cos', 'tan', //
+    'factorial', 'gcd', 'fabs', 'hypot', 'isclose', 'inf', 'radians', 'degrees',
+    'log10', 'log2', 'exp', 'prod', 'comb', 'perm', 'trunc', 'e', 'atan2',
+    'isqrt', 'lcm', 'isnan', 'dist',
+  ],
+  'random': [
+    'randint', 'choice', 'shuffle', 'random', 'sample', 'uniform', 'choices', //
+    'randrange', 'seed', 'gauss',
+  ],
+  'json': ['loads', 'dumps', 'load', 'dump', 'JSONDecodeError'],
+  'time': [
+    'sleep', 'time', 'perf_counter', 'strftime', 'localtime', 'monotonic', //
+    'gmtime', 'ctime', 'process_time',
+  ],
+  'os': [
+    'path', 'listdir', 'getcwd', 'environ', 'makedirs', 'mkdir', 'remove', //
+    'rename', 'system', 'getenv', 'name', 'sep', 'walk', 'chdir',
+  ],
+  'sys': [
+    'argv', 'exit', 'path', 'stdin', 'stdout', 'stderr', 'version', 'modules', //
+    'platform', 'maxsize', 'executable',
+  ],
+  're': [
+    'sub', 'search', 'match', 'findall', 'compile', 'split', 'fullmatch', //
+    'finditer', 'escape', 'IGNORECASE', 'MULTILINE', 'DOTALL',
+  ],
+  'string': [
+    'ascii_letters', 'digits', 'punctuation', 'ascii_lowercase', //
+    'ascii_uppercase', 'whitespace', 'printable', 'capwords',
+  ],
   '': [
     'append', 'join', 'split', 'format', 'items', 'keys', 'values', 'get', //
     'lower', 'upper', 'strip', 'replace', 'pop', 'insert', 'remove', 'extend',
     'sort', 'reverse', 'index', 'count', 'find', 'startswith', 'endswith',
     'isdigit', 'isalpha', 'title', 'capitalize', 'update', 'add', 'copy',
-    'clear', 'read', 'write', 'close',
+    'clear', 'read', 'write', 'close', 'lstrip', 'rstrip', 'isalnum',
+    'islower', 'isupper', 'swapcase', 'center', 'zfill', 'setdefault',
+    'readlines', 'readline', 'union', 'intersection', 'difference', 'discard',
+    'total_seconds', 'casefold', 'partition', 'encode', 'decode',
   ],
 };
 
@@ -106,7 +199,14 @@ const cssProperties = [
   'background-position', 'background-repeat', 'border-color', 'border-style',
   'border-width', 'border-bottom', 'border-top', 'border-left', 'border-right',
   'border-collapse', 'align-self', 'align-content', 'justify-self', 'filter',
-  'font-style', 'text-shadow', 'text-indent', 'outline', 'content', 'aspect-ratio',
+  'font-style', 'text-shadow', 'text-indent', 'outline', 'content',
+  'aspect-ratio', 'overflow-x', 'overflow-y', 'column-gap', 'row-gap',
+  'grid-gap', 'place-items', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+  'animation-name', 'animation-duration', 'animation-iteration-count',
+  'animation-timing-function', 'animation-delay', 'animation-fill-mode',
+  'animation-direction', 'transform-origin', 'transition-duration',
+  'transition-property', 'word-spacing', 'word-wrap', 'pointer-events',
+  'user-select', 'object-position', 'font',
 ];
 
 const _alignments = [
@@ -222,6 +322,7 @@ const htmlTags = [
   'figcaption', 'img', 'video', 'audio', 'source', 'iframe', 'blockquote',
   'code', 'details', 'summary', 'dialog', 'canvas', 'template', 'time', 'li',
   'ul', 'ol', 'dl', 'dt', 'dd', 'th', 'td', 'tr', 'tfoot', 'em', 'br', 'hr',
+  'caption', 'mark', 'small', 'cite', 'picture', 'svg', 'path', 'circle',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'sub', 'sup', 'del', 'ins',
 ];
 
@@ -240,11 +341,23 @@ const htmlAttributes = [
   'async', 'id', 'for',
 ];
 
+/// The most likely ones for some tags. The other tags get [htmlAttributes].
+const htmlAttributesOf = {
+  'textarea': ['rows', 'cols', 'placeholder', 'name', 'required'],
+  'video': ['controls', 'src', 'autoplay', 'loop', 'muted', 'poster', 'width'],
+  'audio': ['controls', 'src', 'autoplay', 'loop', 'muted'],
+  'form': ['action', 'method'],
+  'link': ['rel', 'href'],
+  'meta': ['charset', 'name', 'content'],
+  'script': ['src', 'type', 'defer'],
+  'iframe': ['src', 'title', 'width', 'height', 'allowfullscreen'],
+};
+
 /// Attributes without a value.
 const htmlFlags = {
   'required', 'checked', 'disabled', 'readonly', 'selected', 'multiple', //
   'autofocus', 'autoplay', 'controls', 'loop', 'muted', 'hidden', 'defer',
-  'async',
+  'async', 'allowfullscreen',
 };
 
 const jsxAttributes = [

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -195,6 +197,7 @@ void main() {
 
   final button = find.byIcon(Icons.chevron_right_rounded);
   final text = find.byKey(const ValueKey('phone-ide-suggestion-text'));
+  final rest = find.byKey(const ValueKey('phone-ide-suggestion-rest'));
 
   void useScreen(WidgetTester tester, Size size) {
     tester.view.physicalSize = size;
@@ -292,7 +295,7 @@ void main() {
     for (var i = 0; i < 100 && suggestion.evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 20));
     }
-    tester.widget<GestureDetector>(suggestion).onTap!();
+    await tester.tap(suggestion);
     await tester.pump(const Duration(seconds: 1));
     expect(state.inController.text, endsWith('\nuser_name'));
   });
@@ -327,8 +330,9 @@ void main() {
 
     RenderEditable field() => editableOf(tester, state.inController);
     await typeAt(tester, state, 'const userName = 1;\nalert(us|);');
-    final moved = colorsOf(tester.widget<Text>(text).textSpan!);
-    expect(moved.keys, ['erName', ');']);
+    expect(tester.widget<Text>(text).textSpan!.toPlainText(), 'erName');
+    final moved = colorsOf(tester.widget<Text>(rest).textSpan!);
+    expect(moved.keys, [');']);
     // Not painted twice, and nothing is painted over the cursor.
     expect(colorsOf(field().text!)[');'], Colors.transparent);
 
@@ -497,5 +501,251 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(suggestion, findsNothing);
+  });
+
+  // What came out of trying to break it again.
+
+  const js = 'const userName = 1;\n';
+
+  Widget app(String language, String code, EditorOptions options,
+          {bool bold = false, TextDirection direction = TextDirection.ltr}) =>
+      MaterialApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(boldText: bold),
+            child: Directionality(
+              textDirection: direction,
+              child: Scaffold(
+                body: Editor(
+                    options: options,
+                    defaultLanguage: language,
+                    defaultValue: code,
+                    path: 'again.$language'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Future<EditorState> start(WidgetTester tester, Widget app) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(app);
+    await settleEditor(tester);
+    return tester.state<EditorState>(find.byType(Editor));
+  }
+
+  /// The code that the field itself doesn't paint.
+  String hiddenIn(WidgetTester tester, TextEditingController controller) {
+    final hidden = StringBuffer();
+    editableOf(tester, controller).text!.visitChildren((span) {
+      if (span is TextSpan && span.style?.color == Colors.transparent) {
+        hidden.write(span.text ?? '');
+      }
+      return true;
+    });
+    return '$hidden';
+  }
+
+  testWidgets('all code is there when the editor becomes read-only',
+      (tester) async {
+    final options = EditorOptions(showSuggestions: true);
+    final state = await start(tester, app('javascript', js, options));
+    await typeAt(tester, state, '${js}alert(us|);');
+    expect(hiddenIn(tester, state.inController), ');');
+    await tester
+        .pumpWidget(app('javascript', js, options.copyWith(isEditable: false)));
+    await tester.pumpAndSettle();
+    expect(suggestion, findsNothing);
+    expect(hiddenIn(tester, state.inController), '');
+  });
+
+  testWidgets('all code is there when the cursor of another region moves',
+      (tester) async {
+    final state = await open(tester, 'javascript', '$js\nalert(1);',
+        region: EditorRegionOptions(start: 1, end: 3));
+    await typeAt(tester, state, 'alert(us|);');
+    expect(hiddenIn(tester, state.inController), ');');
+    state.afterController.selection = const TextSelection.collapsed(offset: 2);
+    await tester.pumpAndSettle();
+    expect(hiddenIn(tester, state.inController), '');
+  });
+
+  testWidgets('an app that listens to the code can turn it off',
+      (tester) async {
+    Widget listening(bool show, [EditorState? state]) => Column(
+          textDirection: TextDirection.ltr,
+          children: [
+            if (state != null)
+              ListenableBuilder(
+                  listenable: state.inController,
+                  builder: (_, __) => const SizedBox()),
+            Expanded(
+                key: const ValueKey('app'),
+                child: app(
+                    'javascript', js, EditorOptions(showSuggestions: show))),
+          ],
+        );
+    final state = await start(tester, listening(true));
+    await tester.pumpWidget(listening(true, state));
+    await typeAt(tester, state, '${js}alert(us|);');
+    expect(suggestion, findsOneWidget);
+    await tester.pumpWidget(listening(false, state));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(suggestion, findsNothing);
+    expect(hiddenIn(tester, state.inController), '');
+  });
+
+  testWidgets('bold text fits', (tester) async {
+    useScreen(tester, const Size(360, 640));
+    const line = 'print(mmmmmm, wwwwwwww, mmmmmmm, "words in a string")';
+    final state = await start(
+        tester,
+        app('python', 'user_name = 1\n$line',
+            EditorOptions(showSuggestions: true),
+            bold: true));
+    // Each line stays on one row.
+    final editable = editableOf(tester, state.inController);
+    expect(editable.size.height, closeTo(editable.preferredLineHeight * 2, 1));
+    await typeAt(tester, state, 'user_name = 1\nprint(us|)');
+    for (final part in [text, rest]) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: part, matching: find.byType(RichText)));
+      expect(paragraph.didExceedMaxLines, isFalse);
+    }
+  });
+
+  testWidgets('the view slides back', (tester) async {
+    useScreen(tester, const Size(640, 360));
+    const code = 'const averageTemperature = 1;\n';
+    final state = await open(tester, 'javascript', code);
+    await typeAt(tester, state, '${code}foo(1, 2, 3, av|);');
+    final first = state.horizontalController.offset;
+    expect(first, greaterThan(20));
+    final next = '${code}foo(1, 2, 3, avg';
+    tester.testTextInput.updateEditingValue(TextEditingValue(
+        text: '$next);',
+        selection: TextSelection.collapsed(offset: next.length)));
+    final offsets = <double>[];
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      offsets.add(state.horizontalController.offset);
+    }
+    expect(offsets.first, first);
+    expect(offsets.where((offset) => offset > 0 && offset < first), isNotEmpty);
+    expect(offsets.last, 0);
+    expect(state.horizontalController.position.maxScrollExtent, 0);
+  });
+
+  testWidgets('a word that does not fit leaves the code after it',
+      (tester) async {
+    useScreen(tester, const Size(280, 568));
+    const code = 'const averageTemperature = 1;\n';
+    final state = await open(tester, 'javascript', code);
+    await typeAt(tester, state, '${code}foo(av|);');
+    RenderParagraph paragraph(Finder part) => tester.renderObject(
+        find.descendant(of: part, matching: find.byType(RichText)));
+    expect(paragraph(text).didExceedMaxLines, isTrue);
+    expect(paragraph(rest).didExceedMaxLines, isFalse);
+    expect(tester.getTopRight(button).dx, lessThan(280));
+  });
+
+  testWidgets('the cursor stays in view in a right-to-left app',
+      (tester) async {
+    useScreen(tester, const Size(360, 640));
+    final code = 'user_name = 1\n# ${'word ' * 40}\n';
+    final state = await start(
+        tester,
+        app('python', code, EditorOptions(showSuggestions: true),
+            direction: TextDirection.rtl));
+    await typeAt(tester, state, '${code}us|');
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    final editable = editableOf(tester, state.inController);
+    final caret = editable.localToGlobal(editable
+        .getLocalRectForCaret(state.inController.selection.extent)
+        .topLeft);
+    expect(caret.dx, inInclusiveRange(0, 360));
+  });
+
+  testWidgets('a slow click completes the word', (tester) async {
+    final state = await open(tester, 'javascript', js);
+    await typeAt(tester, state, '${js}us|');
+    final click = await tester.startGesture(tester.getCenter(button),
+        kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 300));
+    await click.up();
+    await tester.pumpAndSettle();
+    expect(state.inController.text, endsWith('userName'));
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('a tap on the code after it is not for the suggestion',
+      (tester) async {
+    final state = await open(tester, 'javascript', js);
+    await typeAt(tester, state, '${js}alert(us|);');
+    await tester.tap(rest, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(state.inController.text, '${js}alert(us);');
+    expect(suggestion, findsNothing);
+  });
+
+  testWidgets('it stays when a large document has been formatted',
+      (tester) async {
+    final code = 'user_name = 1\n${'x = 1\n' * 14000}';
+    final state = await open(tester, 'python', code);
+    await tester.showKeyboard(fieldOf(state.inController));
+    await tester.pump(const Duration(seconds: 1));
+    for (final typed in ['print', 'print(', 'print(us']) {
+      tester.testTextInput.updateEditingValue(TextEditingValue(
+          text: '$code$typed',
+          selection: TextSelection.collapsed(offset: '$code$typed'.length)));
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    for (var i = 0;
+        i < 40 && !state.inController.text.endsWith('print(us)');
+        i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pump();
+    expect(state.inController.text, endsWith('print(us)'));
+    expect(suggestion, findsOneWidget);
+  });
+
+  testWidgets('turning it on or off keeps the keyboard and the history',
+      (tester) async {
+    Widget shown(bool show) =>
+        app('javascript', js, EditorOptions(showSuggestions: show));
+    final state = await start(tester, shown(false));
+    for (final typed in ['b|', 'bc|']) {
+      await typeAt(tester, state, '$js$typed');
+      await tester.pump(const Duration(seconds: 1));
+    }
+    for (final show in [true, false]) {
+      final field = tester.state(find.byType(EditableText));
+      await tester.pumpWidget(shown(show));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(EditableText)), same(field));
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+    }
+    state.undo();
+    await tester.pumpAndSettle();
+    expect(state.inController.text, isNot(endsWith('bc')));
+  });
+
+  testWidgets('a touch does not leave the button out of view', (tester) async {
+    useScreen(tester, const Size(487, 700));
+    final state = await open(tester, 'html', '');
+    const line = 'cats and dogs and more <bu';
+    await typeAt(tester, state, '${line.substring(0, line.length - 1)}|');
+    tester.testTextInput.updateEditingValue(const TextEditingValue(
+        text: line, selection: TextSelection.collapsed(offset: line.length)));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.tapAt(const Offset(200, 14));
+    await tester.pumpAndSettle();
+    expect(tester.getTopRight(button).dx, lessThan(487));
   });
 }

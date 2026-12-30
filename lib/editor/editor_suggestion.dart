@@ -36,15 +36,16 @@ extension _EditorSuggestions on EditorState {
         : _ActiveSuggestion(position, offset, suggestion);
   }
 
-  /// Shows [next]. The fields have to be told, unless they are being rebuilt
-  /// already because of their own change.
-  void _showSuggestion(_ActiveSuggestion? next, {bool notify = true}) {
+  /// Shows [next]. The fields have to be told, unless all of them or the one
+  /// that [changed] are being rebuilt already.
+  void _showSuggestion(_ActiveSuggestion? next,
+      {bool notify = true, RegionPosition? changed}) {
     if (next == null && _suggestion.value == null) return;
     _suggestion.value = next;
     for (final position in RegionPosition.values) {
       _controller(position).hideRestOfLine(
           next?.position == position ? next!.offset : null,
-          notify: notify);
+          notify: notify && position != changed);
     }
   }
 
@@ -105,7 +106,38 @@ extension _EditorSuggestions on EditorState {
         scaler,
         _tabWidth,
         _viewportWidth);
-    return place.left + place.width + _contentPadding + _caretClearance;
+    final width = place.left + place.width + _contentPadding + _caretClearance;
+    return active == null ? _slideBack(width, text, style, scaler) : width;
+  }
+
+  /// Keeps the view where it is when the code gets less wide than what is in
+  /// it, and moves it back. Without that it would jump.
+  double _slideBack(
+      double width, String text, TextStyle style, TextScaler scaler) {
+    final scroll = horizontalController.position;
+    final needed = math.max(
+        width,
+        _widthCache.measure(_currentDocument, style, scaler,
+            tabWidth: _tabWidth));
+    final end = math.max(0.0, needed - _viewportWidth);
+    if (scroll.pixels <= end + .5 ||
+        axisDirectionIsReversed(scroll.axisDirection) ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return width;
+    }
+    if (!_isSlidingBack) {
+      _isSlidingBack = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (mounted && horizontalController.hasClients) {
+          await horizontalController.animateTo(end,
+              duration: const Duration(milliseconds: 120),
+              curve: Curves.easeOut);
+        }
+        _isSlidingBack = false;
+        if (mounted) _rebuild();
+      });
+    }
+    return scroll.pixels + _viewportWidth;
   }
 
   /// Scrolls sideways if the button is out of view, keeping some of the code
@@ -150,10 +182,34 @@ extension _EditorSuggestions on EditorState {
       if (MediaQuery.disableAnimationsOf(context)) {
         horizontalController.jumpTo(to);
       } else {
-        horizontalController.animateTo(to,
-            duration: const Duration(milliseconds: 120), curve: Curves.easeOut);
+        horizontalController
+            .animateTo(to,
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOut)
+            .then((_) => _revealAfterTouch(active, to));
       }
     });
+  }
+
+  /// A finger on the code stops the view on its way [to] the button. Goes on
+  /// once it is lifted, unless it has scrolled.
+  void _revealAfterTouch(_ActiveSuggestion active, double to) {
+    bool isStopped() =>
+        mounted &&
+        identical(_suggestion.value, active) &&
+        horizontalController.hasClients;
+    if (!isStopped() || (horizontalController.offset - to).abs() < 1) return;
+    final offset = horizontalController.offset;
+    final router = GestureBinding.instance.pointerRouter;
+    void onPointer(PointerEvent event) {
+      if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+      router.removeGlobalRoute(onPointer);
+      if (isStopped() && horizontalController.offset == offset) {
+        _revealSuggestion();
+      }
+    }
+
+    router.addGlobalRoute(onPointer);
   }
 }
 
@@ -167,7 +223,8 @@ String _restOfLine(String text, int offset) {
 
 /// Where a suggestion goes in the code, without the padding above it.
 class _SuggestionPlace {
-  const _SuggestionPlace(this.left, this.textWidth, this.buttonSize);
+  const _SuggestionPlace(
+      this.left, this.wordWidth, this.restWidth, this.buttonSize);
 
   factory _SuggestionPlace.measure(String text, int offset, String suggestion,
       TextStyle style, TextScaler scaler, int? tabWidth, double viewport) {
@@ -183,12 +240,15 @@ class _SuggestionPlace {
         button.width -
         _contentPadding -
         _caretClearance;
+    // Rather a part of the suggestion than a part of the code.
+    final rest = widthOf(_restOfLine(text, offset)).ceilToDouble();
+    final word = math.min(
+        widthOf(suggestion).ceilToDouble(), math.max(most - rest, _leastWord));
     return _SuggestionPlace(
         _contentPadding +
             widthOf(_expandTabs(_lineBefore(text, offset), tabWidth)),
-        math.min(
-            widthOf('$suggestion${_restOfLine(text, offset)}').ceilToDouble(),
-            math.max(most, 0)),
+        word,
+        math.min(rest, math.max(most - word, 0)),
         button);
   }
 
@@ -196,11 +256,13 @@ class _SuggestionPlace {
   static const codeBefore = 24.0;
   static const gap = 8.0;
   static const _largestLine = 40.0;
+  static const _leastWord = 40.0;
 
   final double left;
-  final double textWidth;
+  final double wordWidth;
+  final double restWidth;
   final Size buttonSize;
-  double get width => textWidth + gap + buttonSize.width;
+  double get width => wordWidth + restWidth + gap + buttonSize.width;
 }
 
 /// The suggestion itself: faint code right after the cursor, and a button that
@@ -285,10 +347,11 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
       ];
     }
     final row = '\n'.allMatches(text.substring(0, active.offset)).length;
-    final line = widget.layout.box(active.position, row);
-    if (line == null) return const [];
-
     final scaler = MediaQuery.textScalerOf(context);
+    final height = scaler.scale(widget.style.fontSize!) * widget.style.height!;
+    // All lines are as high, also one that hasn't been laid out yet.
+    final line = widget.layout.box(active.position, row) ??
+        Rect.fromLTWH(0, row * height, 0, height);
     final place = _SuggestionPlace.measure(
         text,
         active.offset,
@@ -311,50 +374,54 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
             left + place.width - place.buttonSize.width / 2, line.center.dy),
         width: place.buttonSize.width,
         height: place.buttonSize.height);
-    final code = Rect.fromLTRB(left, line.top, button.right, line.bottom);
+    final code = Rect.fromLTWH(left, line.top, place.wordWidth, line.height);
     final target = _targetAround(button, line, row, scaler);
     final color = options.cursorColor ?? options.textColor;
     final word = active.suggestion.word;
     void accept() => _accept(code.expandToInclude(target));
 
-    return [
-      Positioned.fromRect(
-        rect: Rect.fromLTWH(left, line.top, place.textWidth, line.height),
-        child: IgnorePointer(
-          child: ExcludeSemantics(
-            child: Text.rich(
-              key: const ValueKey('phone-ide-suggestion-text'),
-              TextSpan(children: [
-                TextSpan(
-                    text: active.suggestion.text,
-                    style: TextStyle(
-                        color: options.suggestionColor ??
-                            options.textColor.withValues(alpha: .5))),
-                // The code after the cursor moves over to make room.
-                ...widget.controller.restOfLine(active.offset),
-              ]),
-              style: widget.style,
-              softWrap: false,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textScaler: scaler,
-              strutStyle: StrutStyle.fromTextStyle(widget.style,
-                  forceStrutHeight: true),
+    Widget codeAt(Rect rect, String key, List<TextSpan> spans) =>
+        Positioned.fromRect(
+          rect: rect,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: Text.rich(
+                key: ValueKey(key),
+                TextSpan(children: spans),
+                style: widget.style,
+                softWrap: false,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textScaler: scaler,
+                strutStyle: StrutStyle.fromTextStyle(widget.style,
+                    forceStrutHeight: true),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+
+    return [
+      codeAt(code, 'phone-ide-suggestion-text', [
+        TextSpan(
+            text: active.suggestion.text,
+            style: TextStyle(
+                color: options.suggestionColor ??
+                    options.textColor.withValues(alpha: .5))),
+      ]),
+      // The code after the cursor moves over to make room.
+      if (place.restWidth > 0)
+        codeAt(
+            Rect.fromLTWH(code.right, line.top, place.restWidth, line.height),
+            'phone-ide-suggestion-rest',
+            widget.controller.restOfLine(active.offset)),
       Positioned.fromRect(
           rect: button,
           child: IgnorePointer(child: _SuggestionButton(color: color))),
       // The field below gets what isn't a tap, such as a long press.
       Positioned.fromRect(
         rect: code,
-        child: GestureDetector(
-            key: const ValueKey('phone-ide-suggestion'),
-            excludeFromSemantics: true,
-            behavior: HitTestBehavior.translucent,
-            onTap: accept),
+        child: _SuggestionTap(
+            key: const ValueKey('phone-ide-suggestion'), onTap: accept),
       ),
       Positioned.fromRect(
         rect: target,
@@ -365,10 +432,8 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
           sortKey: const OrdinalSortKey(1),
           label: options.suggestionLabel?.call(word) ?? 'Complete $word',
           onTap: accept,
-          child: GestureDetector(
+          child: _SuggestionTap(
               key: const ValueKey('phone-ide-suggestion-button'),
-              excludeFromSemantics: true,
-              behavior: HitTestBehavior.translucent,
               onTap: accept),
         ),
       ),
@@ -390,6 +455,8 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
     bool isFree(int other) =>
         other >= 0 &&
         other < widget.region.lineCount &&
+        // Measuring thousands of characters takes long.
+        widget.region.lines[other].length < 500 &&
         _contentPadding +
                 _measureText(
                     _expandTabs(widget.region.lines[other], widget.tabWidth),
@@ -403,6 +470,34 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
         target.top - (isFree(row - 1) ? reach : 0),
         target.right,
         target.bottom + (isFree(row + 1) ? reach : 0));
+  }
+}
+
+class _SuggestionTap extends StatelessWidget {
+  const _SuggestionTap({super.key, required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => RawGestureDetector(
+        excludeFromSemantics: true,
+        behavior: HitTestBehavior.translucent,
+        gestures: {
+          _SuggestionTapRecognizer:
+              GestureRecognizerFactoryWithHandlers<_SuggestionTapRecognizer>(
+                  _SuggestionTapRecognizer.new,
+                  (recognizer) => recognizer.onTap = onTap),
+        },
+      );
+}
+
+class _SuggestionTapRecognizer extends TapGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    // The field takes a slow click for the start of a selection.
+    if (event.kind == PointerDeviceKind.mouse) {
+      resolve(GestureDisposition.accepted);
+    }
   }
 }
 

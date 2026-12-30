@@ -397,10 +397,11 @@ class _CodeField extends StatelessWidget {
             const SingleActivator(LogicalKeyboardKey.keyZ,
                 meta: true, shift: true): () => onCommand(EditorCommand.redo),
           }, child: textField);
-    // A screen reader reads the code before the suggestion for it.
-    final withOrder = options.showSuggestions
-        ? Semantics(sortKey: const OrdinalSortKey(0), child: field)
-        : field;
+    // A screen reader reads the code before the suggestion for it. Without this
+    // widget the field would lose the keyboard when they are turned on or off.
+    final withOrder = Semantics(
+        sortKey: options.showSuggestions ? const OrdinalSortKey(0) : null,
+        child: field);
     return _TextLayoutHost(
         layout: layout,
         region: region,
