@@ -2,10 +2,15 @@ part of 'editor.dart';
 
 class _EditorIndentFormatter extends TextInputFormatter {
   const _EditorIndentFormatter(
-      {required this.language, required this.indentSize});
+      {required this.language,
+      required this.indentSize,
+      required this.closesBrackets});
 
   final String language;
   final int indentSize;
+
+  /// Whether there can be a closing bracket that was not typed.
+  final bool closesBrackets;
   static final _leadingWhitespace = RegExp(r'^[ \t]*');
 
   @override
@@ -18,6 +23,10 @@ class _EditorIndentFormatter extends TextInputFormatter {
         !newValue.selection.isCollapsed ||
         (newValue.composing.isValid && !newValue.composing.isCollapsed)) {
       return newValue;
+    }
+    if (closesBrackets) {
+      final next = _overClosingBracket(oldValue, newValue);
+      if (next != null) return next;
     }
     final dedented = _backspaceIndentation(oldValue, newValue);
     if (dedented != null) return dedented;
@@ -55,6 +64,34 @@ class _EditorIndentFormatter extends TextInputFormatter {
           affinity: newValue.selection.affinity),
       composing: TextRange.empty,
     );
+  }
+
+  /// Typing the `)` that is there already goes past it, and removing the `(` of
+  /// an empty pair removes both.
+  TextEditingValue? _overClosingBracket(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = oldValue.text;
+    final caret = oldValue.selection.extentOffset;
+    if (!oldValue.selection.isCollapsed || !text.startsWith(')', caret)) {
+      return null;
+    }
+    if (newValue.text == text.replaceRange(caret, caret, ')')) {
+      final start = caret == 0 ? 0 : text.lastIndexOf('\n', caret - 1) + 1;
+      final end = text.indexOf('\n', caret);
+      final line = text.substring(start, end < 0 ? text.length : end);
+      return '('.allMatches(line).length > ')'.allMatches(line).length
+          ? null
+          : oldValue.copyWith(
+              selection: TextSelection.collapsed(offset: caret + 1),
+              composing: TextRange.empty);
+    }
+    if (caret > 0 &&
+        text[caret - 1] == '(' &&
+        newValue.text == text.replaceRange(caret - 1, caret, '')) {
+      return newValue.copyWith(
+          text: text.replaceRange(caret - 1, caret + 1, ''));
+    }
+    return null;
   }
 
   TextEditingValue? _backspaceIndentation(

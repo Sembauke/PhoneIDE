@@ -367,7 +367,9 @@ class _CodeField extends StatelessWidget {
         if (options.isEditable && inputFormatter != null) inputFormatter!,
         if (options.isEditable && inputFormatter == null)
           _EditorIndentFormatter(
-              language: controller.language, indentSize: options.indentSize),
+              language: controller.language,
+              indentSize: options.indentSize,
+              closesBrackets: options.showSuggestions),
         if (inputFormatter == null)
           FilteringTextInputFormatter.deny(RegExp(r'[“”]'),
               replacementString: '"'),

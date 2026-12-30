@@ -748,4 +748,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopRight(button).dx, lessThan(487));
   });
+
+  for (final (language, typed, word) in [
+    ('javascript', 'console.l', 'console.log'),
+    ('python', 'pri', 'print'),
+  ]) {
+    testWidgets('the brackets of a function are added in $language',
+        (tester) async {
+      final state = await open(tester, language, '');
+      await type(tester, state, typed);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      final controller = state.inController;
+      expect(controller.text, '$word()');
+      expect(controller.selection.extentOffset, word.length + 1);
+
+      Future<void> send(String text, int offset) async {
+        tester.testTextInput.updateEditingValue(TextEditingValue(
+            text: text, selection: TextSelection.collapsed(offset: offset)));
+        await tester.pumpAndSettle();
+      }
+
+      // The one that was added can be typed over.
+      await send('$word(1)', word.length + 2);
+      await send('$word(1))', word.length + 3);
+      expect(controller.text, '$word(1)');
+      expect(controller.selection.extentOffset, word.length + 3);
+    });
+  }
+
+  testWidgets('a bracket that is needed can be typed', (tester) async {
+    final state = await open(tester, 'javascript', 'log(add(1)');
+    await typeAt(tester, state, 'log(add(1|)');
+    tester.testTextInput.updateEditingValue(const TextEditingValue(
+        text: 'log(add(1))', selection: TextSelection.collapsed(offset: 10)));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, 'log(add(1))');
+  });
+
+  testWidgets('removing a bracket removes an empty pair', (tester) async {
+    final state = await open(tester, 'javascript', 'log()');
+    await typeAt(tester, state, 'log(|)');
+    tester.testTextInput.updateEditingValue(const TextEditingValue(
+        text: 'log)', selection: TextSelection.collapsed(offset: 3)));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, 'log');
+  });
 }

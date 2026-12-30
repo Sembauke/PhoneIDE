@@ -54,6 +54,17 @@ final _loopVariable = RegExp(
 final _typeArguments = RegExp(r'[\w$]<(?:[\w$\s,|<>\[\]]*[\s,|<\[])?$');
 final _pythonModule =
     RegExp(r'^\s*(?:import|from)\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*$');
+final _beforeClass = RegExp(r'\b(?:new|instanceof|extends)\s+$');
+final _beforeType = RegExp(r'(?:[:,\[|(]|->)\s*$');
+final _pythonClass = RegExp(r'^\s*class\s|\bexcept\b|@$');
+
+/// A function is given to one of these, and not called.
+final _handler = RegExp(r'on\w+\s*=\s*\{?\s*(?:[\w$]+\.)*$');
+final _callback = RegExp(
+    r'(?:\b(?:setTimeout|setInterval|map|filter|forEach|then|catch|finally'
+    r'|sort|reduce|some|every|find|findIndex|requestAnimationFrame|useEffect)'
+    r'\(|\bkey\s*=|\btypeof|\bexport(?:\s+default)?|\bexports\s*=)\s*$');
+final _importedModule = RegExp(r'^\s*import\s+(\w+)\s*(?:#.*)?$');
 final _pythonImport = RegExp(r'^\s*from\s+([\w.]+)\s+import\s');
 final _pythonPackage = RegExp(r'^\s*(?:import|from)\s+[\w.,\s]*\.$');
 final _method = RegExp(r'^\s+(?:async\s+)?def\s+$');
@@ -177,7 +188,7 @@ class _Suggester {
     // The name of a field looks the same as a word that starts a member.
     if (_hasScope(scopes, 'variable.object.property')) {
       return _hasScope(scopes, 'meta.class') && rest.trim().isEmpty
-          ? _pick(typed, words: isTypeScript ? typeScriptInClass : inClass)
+          ? _pickInClass(typed)
           : null;
     }
     if (_hasScope(scopes, 'variable.parameter') ||
@@ -186,7 +197,12 @@ class _Suggester {
     }
 
     final object = _memberOf.firstMatch(rest);
-    if (object != null) return _suggestMember(typed, object[1], language);
+    if (object != null) {
+      final found = _suggestMember(typed, object[1], language);
+      return found == null
+          ? null
+          : _withPunctuation(found, rest, language, isMember: true);
+    }
 
     if (isTypeScript &&
         (_hasScope(scopes, 'meta.type') || _typeArguments.hasMatch(rest))) {
@@ -205,11 +221,105 @@ class _Suggester {
         line > 0 &&
         rest.trim().isEmpty &&
         lines[line - 1].contains('def __init__');
-    return _pick(typed,
+    final found = _pick(typed,
         first: startsClass ? const ['super'] : const [],
         names: _namesIn(language)
             .where((name) => name != loopVariable && fits(name)),
         words: words.where(fits).toList());
+    return found == null
+        ? null
+        : _withPunctuation(found, rest, language, isMember: false);
+  }
+
+  /// Adds what always comes after [found]: a dot, or brackets with the cursor
+  /// in between. These take long to type on a phone.
+  Suggestion _withPunctuation(Suggestion found, String rest, _Language language,
+      {required bool isMember}) {
+    final word = found.word;
+    final isPython = language == _Language.python;
+    if (_needsDot(word, rest, isPython, isMember)) {
+      return Suggestion('${found.text}.', word: word);
+    }
+    if (!isPython && !isMember && javaScriptBlocks.contains(word)) {
+      return Suggestion('${found.text} ()',
+          caret: found.text.length + 2, word: word);
+    }
+    if (isPython && word == 'super') {
+      return Suggestion('${found.text}().', word: word);
+    }
+    if (!_isCalled(word, rest, isPython, isMember)) return found;
+    final takesNothing = isMember
+        ? (isPython ? pythonWithoutValues : javaScriptWithoutValues)
+            .contains(word)
+        : lines.any(RegExp('(?:function|def)\\s+${RegExp.escape(word)}'
+                r'\s*\(\s*\)')
+            .hasMatch);
+    return Suggestion('${found.text}()',
+        caret: found.text.length + (takesNothing ? 2 : 1), word: word);
+  }
+
+  /// Whether [word] is of no use without one of its members.
+  bool _needsDot(String word, String rest, bool isPython, bool isMember) {
+    if (isMember) return !isPython && javaScriptMemberObjects.contains(word);
+    if (isPython) {
+      return word == 'self' ||
+          pythonMembers.containsKey(word) &&
+              lines.any((line) => _importedModule.firstMatch(line)?[1] == word);
+    }
+    return javaScriptObjects.contains(word) ||
+        javaScriptClasses.contains(word) && !_beforeClass.hasMatch(rest);
+  }
+
+  /// Whether brackets come after [word]. Without them a function is passed on.
+  bool _isCalled(String word, String rest, bool isPython, bool isMember) {
+    if (_handler.hasMatch(rest)) return false;
+    if (isMember) {
+      if ((isPython ? pythonProperties : javaScriptProperties).contains(word)) {
+        return false;
+      }
+      final members = isPython ? pythonMembers : javaScriptMembers;
+      final object = _memberOf.firstMatch(rest)?[1];
+      if (object == 'style') return word == 'setProperty';
+      return (members[object] ?? members['']!).contains(word) ||
+          _isFunction(word);
+    }
+    if (_callback.hasMatch(rest)) return false;
+    if (!isPython) {
+      if (_beforeClass.hasMatch(rest)) return rest.trimRight().endsWith('new');
+      return javaScriptFunctions.contains(word) ||
+          !javaScriptWords.contains(word) &&
+              !rest.trimRight().endsWith(',') &&
+              _isFunction(word);
+    }
+    if (word.endsWith('Error') || word == 'Exception') {
+      return rest.trimRight().endsWith('raise');
+    }
+    if (pythonTypes.contains(word)) return !_beforeType.hasMatch(rest);
+    return pythonFunctions.contains(word) ||
+        !pythonWords.contains(word) &&
+            !rest.trimRight().endsWith(',') &&
+            !_pythonClass.hasMatch(rest) &&
+            _isFunction(word);
+  }
+
+  bool _isFunction(String word) {
+    final name = RegExp.escape(word);
+    final isFunction = RegExp('(?<![\\w\$])$name\\('
+        '|function\\*?\\s+$name\\s*\\('
+        '|^\\s*class $name:'
+        '|(?<![\\w\$])$name\\s*=\\s*(?:async\\s*)?'
+        r'(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)');
+    return lines
+        .any((line) => line.contains(word) && isFunction.hasMatch(line));
+  }
+
+  Suggestion? _pickInClass(String typed) {
+    final found =
+        _pick(typed, words: isTypeScript ? typeScriptInClass : inClass);
+    return found?.word == 'constructor'
+        ? Suggestion('${found!.text}()',
+            caret: found.text.length + 1, word: found.word)
+        : found;
   }
 
   Suggestion? _suggestMember(String typed, String? object, _Language language) {

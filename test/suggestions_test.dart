@@ -34,10 +34,10 @@ void main() {
     'const userName = 1;\nconst userList = 2;\nus|': 'erList',
     'us|\nconst userName = 1;': 'erName',
     'const userName = 1;\nalert(us|);': 'erName',
-    'doc|': 'ument',
-    'console.l|': 'og',
-    'document.q|': 'uerySelector',
-    'const a = [];\na.fi|': 'lter',
+    'doc|': 'ument.',
+    'console.l|': 'og(^)',
+    'document.q|': 'uerySelector(^)',
+    'const a = [];\na.fi|': 'lter(^)',
     'const user = { nickname: 1 };\nuser.ni|': 'ckname',
     'const total = 1;\nconst text = `\${to|}`;': 'tal',
     // Nothing to suggest.
@@ -53,14 +53,14 @@ void main() {
   });
   check('typescript', {'const userName = 1;\nus|': 'erName'});
   check('python', {
-    'user_name = 1\npr|': 'int',
+    'user_name = 1\npr|': 'int(^)',
     'user_name = 1\nprint(us|)': 'er_name',
     'user_name = 1\nprint(f"{us|}")': 'er_name',
     'user_name = 1\nprint("us|")': '',
     'user_name = 1\n# us|': '',
     'user_name = 1\ndef us|': '',
-    'names = []\nnames.ap|': 'pend',
-    'import random\nrandom.r|': 'andint',
+    'names = []\nnames.ap|': 'pend(^)',
+    'import random\nrandom.r|': 'andint(^)',
   });
   check('css', {
     'h1 {\n  back|\n}': 'ground-color: ',
@@ -132,11 +132,11 @@ void main() {
   });
   check('javascript', {
     'cons|': '',
-    'conso|': 'le',
+    'conso|': 'le.',
     'console.log(1);\ncons|': '',
     'document.querySelector|': '',
-    'fetch(url)\n  .th|': 'en',
-    'const a = nums\n  .fi|': 'lter',
+    'fetch(url)\n  .th|': 'en(^)',
+    'const a = nums\n  .fi|': 'lter(^)',
     'const num1 = 1, nu|': '',
     'function add(num1, nu|)': '',
     'const num1 = 1;\nfunction add(a = nu|)': 'm1',
@@ -177,7 +177,7 @@ void main() {
     'def add(num1, nu|)': '',
     'class A:\n    def go(se|)': 'lf',
     'class A:\n    def __in|': 'it__',
-    'if a:\n    x = 1\nelse:\n    text.e|': 'xtend',
+    'if a:\n    x = 1\nelse:\n    text.e|': 'xtend(^)',
     'numbers = 1\nfor nu|': '',
     'class A:\n    def go(self):\n        self.l|': '',
   });
@@ -190,7 +190,7 @@ void main() {
     '<p>I <stro|</p>': 'ng',
     '<a hr|>text</a>': 'ef="^"',
     '<div>\n  <h1>|</div>': '^</h1>',
-    '<script>doc|</script>': 'ument',
+    '<script>doc|</script>': 'ument.',
     '<textarea ro|': 'ws="^"',
     '<head>\n  <lin|': '',
     '<head>\n  <li|': '',
@@ -204,15 +204,15 @@ void main() {
     'const total = 1;\nconst a = () => <p>{page} / {to|}': 'tal',
   });
   check('javascript', {
-    'const x = Ma|': 'th',
+    'const x = Ma|': 'th.',
     'let done = tr|': 'ue',
-    'class A {\n  constr|\n}': 'uctor',
+    'class A {\n  constr|\n}': 'uctor(^)',
     'class A {\n  a() {}\n  sta|\n}': 'tic',
     'const total = 1;\nitems.forEach(function (item) { log(item, to|': 'tal',
     'const total = 1;\nconst t = `\${page} / \${to|}`;': 'tal',
     'item.classList.add|': '',
-    'item.classList.to|': 'ggle',
-    'console.i|': 'nfo',
+    'item.classList.to|': 'ggle(^)',
+    'console.i|': 'nfo(^)',
     'const x = re|': '',
     'console.log(wh|)': '',
   });
@@ -223,12 +223,56 @@ void main() {
   });
   check('tsx', {'const [a, b] = useState<st|>': 'ring'});
   check('python', {
-    'class Dog:\n    def bark(self):\n        se|': 'lf',
-    'class Dog(Animal):\n    def __init__(self):\n        su|': 'per',
+    'class Dog:\n    def bark(self):\n        se|': 'lf.',
+    'class Dog(Animal):\n    def __init__(self):\n        su|': 'per().',
     'total = 1\ndef f(a, b): return g(a, to|)': 'tal',
-    'import json\njson.lo|': 'ads',
-    'import time\ntime.s|': 'leep',
-    'class Dog:\n    def speak(self):\n        pass\n\nd = Dog()\nd.sp|': 'eak',
+    'import json\njson.lo|': 'ads(^)',
+    'import time\ntime.s|': 'leep(^)',
+    'class Dog:\n    def speak(self):\n        pass\n\nd = Dog()\nd.sp|':
+        'eak(^)',
+  });
+
+  // What always comes after a word is added to it.
+  check('javascript', {
+    'function greet() {}\ngr|': 'eet()',
+    'function greet(name) {}\ngr|': 'eet(^)',
+    'const greet = (name) => name;\ngr|': 'eet(^)',
+    'const total = 1;\nto|': 'tal',
+    'const name = "a";\nname.toUp|': 'perCase()',
+    'const name = "a";\nname.le|': 'ngth',
+    'item.cl|': 'assList.',
+    'item.style.co|': 'lor',
+    'Math.P|': '',
+    'const a = pars|': 'eInt(^)',
+    'wh|': 'ile (^)',
+    'const a = new Da|': 'te(^)',
+    'const a = Obj|': 'ect.',
+    'class Animal {}\nconst a = new An|': 'imal(^)',
+    // A function that is given to another one is not called.
+    'function greet() {}\nsetTimeout(gr|': 'eet',
+    'function greet() {}\nitem.addEventListener("click", gr|': 'eet',
+    'function greet() {}\nitem.onclick = gr|': 'eet',
+    'function greet() {}\nexport default gr|': 'eet',
+  });
+  check('jsx', {
+    'function greet() {}\nconst a = <button onClick={gr|}>': 'eet',
+  });
+  check('python', {
+    'def greet():\n    pass\ngr|': 'eet()',
+    'def greet(name):\n    pass\ngr|': 'eet(^)',
+    'names = []\nprint(0, le|)': '',
+    'for i in ra|': 'nge(^)',
+    'import random\nra|': 'ndom.',
+    'random_number = 1\nrandom_|': 'number',
+    'name = "a"\nname.up|': 'per()',
+    'import math\nmath.p|': '',
+    'a = flo|': 'at(^)',
+    'def add(a: flo|': 'at',
+    'raise Val|': 'ueError(^)',
+    'try:\n    pass\nexcept Val|': 'ueError',
+    'class Dog:\n    pass\ndog = Do|': '',
+    'class Animal:\n    pass\nclass Dog(An|': 'imal',
+    'class Animal:\n    pass\ndog = An|': 'imal(^)',
   });
 
   test('a very long line does not slow it down', () {

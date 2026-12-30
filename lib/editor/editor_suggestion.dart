@@ -63,7 +63,14 @@ extension _EditorSuggestions on EditorState {
     if (_isPython) {
       // A command is ignored while the keyboard is still composing a word.
       if (controller.value.composing.isValid) controller.clearComposing();
-      insertText(suggestion.text);
+      // An opening bracket brings its own closing one, which can be typed over.
+      final (text, caret) = (suggestion.text, suggestion.caret);
+      if (caret == text.length) {
+        insertText(text);
+      } else {
+        insertText(text.substring(0, caret - 1));
+        insertText(text.substring(caret - 1, caret));
+      }
     } else {
       controller.value = TextEditingValue(
         text: controller.text
