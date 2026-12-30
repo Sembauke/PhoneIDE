@@ -1,3 +1,9 @@
+### 4.1.1
+
+#### Fixed
+
+- Show indentation guides only in Python, and not in the other languages.
+
 ### 4.1.0
 
 #### Added and fixed

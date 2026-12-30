@@ -97,21 +97,11 @@ larger text or longer line numbers. Long source lines scroll horizontally.
 The editor supplies its own field decoration, independently of the host's
 `InputDecorationTheme`.
 
-Indentation guides are enabled by default; set `showIndentGuides: false` to hide
-them. `indentSize` must be positive and defaults to 4. Each complete level of
-leading indentation gets a guide at its beginning: eight leading spaces produce
-guides at columns 0 and 4. Leaving `indentGuideColor` null uses a subtle tint of
-`textColor`.
-
-Guide positions follow rendered spaces and tabs, including text scaling and
-horizontal scrolling. A tab advances to the next logical indent stop while
-retaining its native rendered width. Guides do not rewrite source whitespace.
-Blank rows use the surrounding code to determine their guides, including across
-editable-region boundaries. Adding or deleting spaces and tabs on a blank row
-does not change its guides. Recognized block openings include the new body's
-indentation; a following dedent limits the guides to the shared depth. At the end
-of a file, blank rows inherit the preceding code's indentation, including a new
-block's body. Guide geometry is cached, so moving the caret does not recompute it.
+Python code has indentation guides; set `showIndentGuides: false` to hide them.
+Leaving `indentGuideColor` null uses a subtle tint of `textColor`. The guides
+follow the blocks of the code, also on blank rows and across editable-region
+boundaries, and don't rewrite source whitespace. `indentSize` must be positive
+and defaults to 4.
 
 Pressing Enter copies the current line's leading spaces and tabs to the new row
 and places the caret after them. Basic block-opening detection adds one further

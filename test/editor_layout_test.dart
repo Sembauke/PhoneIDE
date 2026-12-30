@@ -713,8 +713,7 @@ void main() {
     });
 
     for (final beforeDedent in [false, true]) {
-      testWidgets(
-          'Enter keeps source indentation and follows blank-row context, beforeDedent=$beforeDedent',
+      testWidgets('Enter keeps source indentation, beforeDedent=$beforeDedent',
           (tester) async {
         final code = beforeDedent ? '    work\ntail' : '    work';
         final state = await _pump(tester, code: code, activeLine: false);
@@ -725,17 +724,6 @@ void main() {
         expect(state.inController.text, expected);
         expect(state.inController.selection,
             const TextSelection.collapsed(offset: 13));
-        final field = _fieldFor(state.inController);
-        final previousRow = _guidePoint(tester, field, 0);
-        final blankRow =
-            previousRow + Offset(0, state.getTextHeight(tester.element(field)));
-        expect(await _hasGuideAt(tester, blankRow), !beforeDedent);
-        if (beforeDedent) {
-          expect(
-              await _hasGuideAt(
-                  tester, _guidePoint(tester, field, expected.indexOf('tail'))),
-              isFalse);
-        }
       });
     }
   });
@@ -848,150 +836,7 @@ void main() {
     });
   });
 
-  group('Blank-row block context', () {
-    for (final sample in [
-      (name: 'bounded spaces', unit: '    ', following: true),
-      (name: 'bounded tabs', unit: '\t', following: true),
-      (name: 'spaces at EOF', unit: '    ', following: false),
-    ]) {
-      testWidgets(
-          'Backspace keeps surrounding guides through every indent stop: ${sample.name}',
-          (tester) async {
-        final before = '${sample.unit * 3}before';
-        final after = '${sample.unit * 3}after';
-        String source(int levels) => [
-              before,
-              sample.unit * levels,
-              if (sample.following) after,
-            ].join('\n');
-        final state = await _pump(tester, code: source(3), activeLine: false);
-        final events = _recordEditorEvents(state.widget);
-        final field = _fieldFor(state.inController);
-        final rowHeight = state.getTextHeight(tester.element(field));
-        final points = [
-          for (var level = 0; level < 3; level++)
-            _guidePoint(tester, field, level * sample.unit.length) +
-                Offset(0, rowHeight),
-        ];
-        Future<void> expectContextGuides(int blankLevels) async {
-          for (var level = 0; level < points.length; level++) {
-            expect(await _hasGuideAt(tester, points[level]), isTrue,
-                reason:
-                    'Surrounding block guide $level must remain with $blankLevels levels of blank-row whitespace.');
-          }
-        }
-
-        await expectContextGuides(3);
-        final blankStart = before.length + 1;
-        for (var levels = 2; levels >= 0; levels--) {
-          await _deleteAsUser(tester, state,
-              selection: TextSelection.collapsed(
-                  offset: blankStart + sample.unit.length * (levels + 1)));
-          expect(state.inController.text, source(levels));
-          expect(
-              state.inController.selection,
-              TextSelection.collapsed(
-                  offset: blankStart + sample.unit.length * levels));
-          // At each stop the opaque caret covers that guide column. Move only
-          // the caret to existing code before sampling the unchanged blank row.
-          state.inController.selection =
-              TextSelection.collapsed(offset: before.length);
-          await tester.pump();
-          await expectContextGuides(levels);
-        }
-        expect(events.changes, [source(2), source(1), source(0)]);
-        expect(events.regions, [source(2), source(1), source(0)]);
-      });
-    }
-
-    testWidgets(
-        'common blank context respects a following dedent and actual code',
-        (tester) async {
-      const before = '            before';
-      const code = '$before\n\n    after';
-      final state = await _pump(tester, code: code, activeLine: false);
-      final field = _fieldFor(state.inController);
-      final rowHeight = state.getTextHeight(tester.element(field));
-      final points = [
-        for (final column in [0, 4, 8])
-          _guidePoint(tester, field, column) + Offset(0, rowHeight),
-      ];
-      expect(await _hasGuideAt(tester, points[0]), isTrue);
-      expect(await _hasGuideAt(tester, points[1]), isFalse);
-      expect(await _hasGuideAt(tester, points[2]), isFalse);
-      await _replaceSelectionAsUser(tester, state, 'dedented',
-          selection: const TextSelection.collapsed(offset: before.length + 1));
-      for (final point in points) {
-        expect(await _hasGuideAt(tester, point), isFalse,
-            reason:
-                'A real code row uses its own indentation instead of blank context.');
-      }
-      expect(state.inController.text, '$before\ndedented\n    after');
-    });
-
-    testWidgets('leading CRLF blank rows do not inherit a later block',
-        (tester) async {
-      const code = '\r\n    \r\n            first';
-      final state = await _pump(tester, code: code, activeLine: false);
-      final field = _fieldFor(state.inController);
-      final rowHeight = state.getTextHeight(tester.element(field));
-      final start = code.indexOf('            first');
-      for (final column in [0, 4, 8]) {
-        final codePoint = _guidePoint(tester, field, start + column);
-        expect(await _hasGuideAt(tester, codePoint - Offset(0, 2 * rowHeight)),
-            isFalse);
-        expect(await _hasGuideAt(tester, codePoint - Offset(0, rowHeight)),
-            isFalse);
-      }
-      expect(state.inController.text, code);
-    });
-  });
-
   group('Blank guides derive from code', () {
-    testWidgets(
-        'arbitrary blank spaces and tabs do not add guides during editing',
-        (tester) async {
-      const before = '        before';
-      const after = '        after';
-      String source(String whitespace) => '$before\n$whitespace\n$after';
-      final state =
-          await _pump(tester, code: source(' ' * 12), activeLine: false);
-      final field = _fieldFor(state.inController);
-      final first = _codeGlyph(tester, field, 0);
-      final rowY = first.center.dy + state.getTextHeight(tester.element(field));
-      final blankStart = before.length + 1;
-      Future<void> expectOnlyCodeContext() async {
-        state.inController.selection =
-            const TextSelection.collapsed(offset: before.length);
-        await tester.pump();
-        expect(await _hasGuideAt(tester, Offset(first.left, rowY)), isTrue);
-        expect(
-            await _hasGuideAt(
-                tester, Offset(first.left + 4 * first.width, rowY)),
-            isTrue);
-        expect(await _guideCountAtRow(tester, rowY), 2,
-            reason:
-                'Whitespace-only edits must not create additional guide columns.');
-      }
-
-      await expectOnlyCodeContext();
-      await _replaceSelectionAsUser(tester, state, '${' ' * 8}\t',
-          selection: TextSelection.collapsed(offset: blankStart + 12));
-      expect(state.inController.text, source('${' ' * 20}\t'));
-      await expectOnlyCodeContext();
-      var currentLength = 21;
-      for (final spaces in [20, 16, 12, 8, 4, 0]) {
-        await _deleteAsUser(tester, state,
-            selection:
-                TextSelection.collapsed(offset: blankStart + currentLength));
-        expect(state.inController.text, source(' ' * spaces));
-        expect(state.inController.selection,
-            TextSelection.collapsed(offset: blankStart + spaces));
-        currentLength = spaces;
-        await expectOnlyCodeContext();
-      }
-    });
-
     for (final following in [true, false]) {
       for (final spaces in [0, 24]) {
         testWidgets(
@@ -1018,75 +863,6 @@ void main() {
         });
       }
     }
-
-    for (final sample in [
-      (
-        name: 'JavaScript multiline comment',
-        language: 'javascript',
-        code: '        /*\n        if (ready) {\n',
-        count: 2,
-      ),
-      (
-        name: 'JavaScript block opening',
-        language: 'javascript',
-        code: '        if (ready) {\n',
-        count: 3,
-      ),
-    ]) {
-      testWidgets('blank context recognizes actual syntax: ${sample.name}',
-          (tester) async {
-        final state = await _pump(tester,
-            code: sample.code, language: sample.language, activeLine: false);
-        final field = _fieldFor(state.inController);
-        final previousStart =
-            sample.code.lastIndexOf('\n', sample.code.length - 2) + 1;
-        final first = _codeGlyph(tester, field, previousStart);
-        final rowY =
-            first.center.dy + state.getTextHeight(tester.element(field));
-        expect(await _guideCountAtRow(tester, rowY), sample.count);
-        for (var level = 0; level < sample.count; level++) {
-          expect(
-              await _hasGuideAt(
-                  tester, Offset(first.left + level * 4 * first.width, rowY)),
-              isTrue);
-        }
-        expect(state.inController.text, sample.code);
-      });
-    }
-
-    testWidgets('a document containing only whitespace has no guides',
-        (tester) async {
-      const code = '            \t\n    \r\n';
-      final state = await _pump(tester, code: code, activeLine: false);
-      final field = _fieldFor(state.inController);
-      final rowHeight = state.getTextHeight(tester.element(field));
-      final top = tester.getRect(field).top;
-      for (var row = 0; row < 3; row++) {
-        expect(await _guideCountAtRow(tester, top + (row + .5) * rowHeight), 0);
-      }
-      expect(state.inController.text, code);
-    });
-
-    testWidgets(
-        'typing actual code at extra indentation adds the corresponding guide',
-        (tester) async {
-      const before = '        before';
-      const code = '$before\n            \n        after';
-      final state = await _pump(tester, code: code, activeLine: false);
-      final field = _fieldFor(state.inController);
-      final first = _codeGlyph(tester, field, 0);
-      final rowY = first.center.dy + state.getTextHeight(tester.element(field));
-      expect(await _guideCountAtRow(tester, rowY), 2);
-      await _replaceSelectionAsUser(tester, state, 'actual',
-          selection:
-              const TextSelection.collapsed(offset: before.length + 1 + 12));
-      expect(await _guideCountAtRow(tester, rowY), 3);
-      expect(
-          await _hasGuideAt(tester, Offset(first.left + 8 * first.width, rowY)),
-          isTrue);
-      expect(state.inController.text,
-          '$before\n            actual\n        after');
-    });
   });
 
   group('Indentation guides', () {
@@ -1149,71 +925,15 @@ void main() {
       });
     }
 
-    testWidgets('mixed tabs and spaces align guides with rendered whitespace',
-        (tester) async {
-      const code = 'root\n\t    nested\n  \t    mixed\ntail';
-      final state = await _pump(tester, code: code, activeLine: false);
-      final field = _fieldFor(state.inController);
-      final tabFirst = code.indexOf('\t    nested');
-      final spacesFirst = code.indexOf('  \t    mixed');
-      for (final offset in [
-        tabFirst,
-        tabFirst + 1,
-        spacesFirst,
-        spacesFirst + 3
-      ]) {
-        expect(await _hasGuideAt(tester, _guidePoint(tester, field, offset)),
-            isTrue);
-      }
-      expect(
-          await _hasGuideAt(
-              tester, _guidePoint(tester, field, code.indexOf('nested'))),
-          isFalse);
-      expect(
-          await _hasGuideAt(
-              tester, _guidePoint(tester, field, code.indexOf('mixed'))),
-          isFalse);
-    });
-
-    testWidgets(
-        'guide geometry updates after typography and indent size change',
-        (tester) async {
-      final hostKey = GlobalKey<_HostState>();
-      const code = 'root\n  child\n    grandchild';
-      final state = await _pump(tester,
-          code: code, activeLine: false, hostKey: hostKey, indentSize: 2);
-      final field = _fieldFor(state.inController);
-      final nestedOffset = code.indexOf('    grandchild');
-      final oldPoint = _guidePoint(tester, field, nestedOffset + 2);
-      expect(await _hasGuideAt(tester, oldPoint), isTrue);
-      await _pump(tester,
-          code: code,
-          activeLine: false,
-          hostKey: hostKey,
-          indentSize: 2,
-          scale: 2);
-      expect(tester.state<EditorState>(find.byType(Editor)), same(state));
-      final scaledPoint = _guidePoint(tester, field, nestedOffset + 2);
-      expect(scaledPoint.dx, greaterThan(oldPoint.dx));
-      expect(scaledPoint.dy, greaterThan(oldPoint.dy));
-      expect(await _hasGuideAt(tester, scaledPoint), isTrue);
-      hostKey.currentState!.setIndentSize(4);
-      await settleEditor(tester);
-      expect(await _hasGuideAt(tester, scaledPoint), isFalse);
-      expect(
-          await _hasGuideAt(tester, _guidePoint(tester, field, nestedOffset)),
-          isTrue);
-      expect(state.inController.text, code);
-    });
-
     for (final material3 in [true, false]) {
       testWidgets(
           'guides follow changing host fonts when unset, Material3=$material3',
           (tester) async {
         final hostKey = GlobalKey<_HostState>();
-        const code = 'root\n    child\n        grandchild';
+        const code = 'if a:\n    if b:\n        grandchild';
         final state = await _pump(tester,
             code: code,
+            language: 'python',
             activeLine: false,
             hostKey: hostKey,
             editorFontFamily: null,
@@ -1248,120 +968,18 @@ void main() {
       });
     }
 
-    testWidgets('CRLF blank rows retain common guides without changing source',
-        (tester) async {
-      final hostKey = GlobalKey<_HostState>();
-      const code =
-          'root\r\n    child\r\n\r\n  \t \r\n        grandchild\r\n\r\n    sibling\r\n\r\ntail';
-      final state =
-          await _pump(tester, code: code, activeLine: false, hostKey: hostKey);
-      final events = _recordEditorEvents(state.widget);
-      final field = _fieldFor(state.inController);
-      final base = _guidePoint(tester, field, code.indexOf('    child'));
-      final nested =
-          _guidePoint(tester, field, code.indexOf('        grandchild') + 4);
-      final rowHeight = state.getTextHeight(tester.element(field));
-      final top = tester.getRect(field).top;
-      for (final row in [2, 3, 5]) {
-        final y = top + (row + .5) * rowHeight;
-        expect(await _hasGuideAt(tester, Offset(base.dx, y)), isTrue,
-            reason:
-                'Empty and whitespace-only CRLF rows connect the surrounding block.');
-        expect(await _hasGuideAt(tester, Offset(nested.dx, y)), isFalse);
-      }
-      expect(await _hasGuideAt(tester, Offset(base.dx, top + 7.5 * rowHeight)),
-          isFalse);
-      hostKey.currentState!.rebuild();
-      await settleEditor(tester);
-      expect(state.inController.text, code);
-      expect(events.changes, isEmpty);
-      expect(events.regions, isEmpty);
-    });
-
-    testWidgets('guides scroll with code vertically and horizontally',
-        (tester) async {
-      final lines =
-          List.generate(40, (index) => '${' ' * 24}row $index ${'wide ' * 12}');
-      final code = lines.join('\n');
-      final state = await _pump(tester, activeLine: false, code: code);
-      final field = _fieldFor(state.inController);
-      final firstPoint = _guidePoint(tester, field, 20);
-      expect(await _hasGuideAt(tester, firstPoint), isTrue);
-      final rowHeight = state.getTextHeight(tester.element(field));
-      const horizontalOffset = 40.0;
-      state.horizontalController.jumpTo(horizontalOffset);
-      state.scrollController.jumpTo(8 * rowHeight);
-      await tester.pump();
-      final lineTenOffset = lines
-          .take(10)
-          .fold<int>(0, (length, line) => length + line.length + 1);
-      final visiblePoint = _guidePoint(tester, field, lineTenOffset + 20);
-      expect(visiblePoint.dx, closeTo(firstPoint.dx - horizontalOffset, 1));
-      expect(visiblePoint.dy, closeTo(firstPoint.dy + 2 * rowHeight, 1));
-      expect(await _hasGuideAt(tester, visiblePoint), isTrue);
-    });
-
-    testWidgets(
-        'editing indentation repaints guides without changing the source',
-        (tester) async {
-      const original = 'root\n    child\ntail';
-      final state = await _pump(tester, activeLine: false, code: original);
-      final field = _fieldFor(state.inController);
-      final events = _recordEditorEvents(state.widget);
-      final outer = _guidePoint(tester, field, original.indexOf('    child'));
-      expect(await _hasGuideAt(tester, outer), isTrue);
-      const nested = 'root\n        child\ntail';
-      await tester.enterText(field, nested);
-      await settleEditor(tester);
-      final inner =
-          _guidePoint(tester, field, nested.indexOf('        child') + 4);
-      expect(await _hasGuideAt(tester, outer), isTrue);
-      expect(await _hasGuideAt(tester, inner), isTrue);
-      const dedented = 'root\nchild\ntail';
-      await tester.enterText(field, dedented);
-      await settleEditor(tester);
-      expect(await _hasGuideAt(tester, outer), isFalse);
-      expect(await _hasGuideAt(tester, inner), isFalse);
-      expect(state.inController.text, dedented);
-      expect(events.changes, [nested, dedented]);
-    });
-
-    testWidgets('guides cross editable boundaries and empty insertion rows',
-        (tester) async {
-      const code = '    before\n    after';
-      final state = await _pump(
-        tester,
-        activeLine: false,
-        code: code,
-        region: EditorRegionOptions(start: 1, end: 2),
-      );
-      final before = _fieldFor(state.beforeController);
-      final inner = _fieldFor(state.inController);
-      final after = _fieldFor(state.afterController);
-      final first = _guidePoint(tester, before, 0);
-      final last = _guidePoint(tester, after, 0);
-      expect(await _hasGuideAt(tester, first), isTrue);
-      expect(await _hasGuideAt(tester, last), isTrue);
-      expect(
-          await _hasGuideAt(
-              tester, Offset(first.dx, tester.getRect(inner).center.dy)),
-          isTrue);
-      expect(first.dx, closeTo(last.dx, 1));
-      expect(state.inController.text, isEmpty);
-      await tester.enterText(inner, '        inserted');
-      await settleEditor(tester);
-      expect(await _hasGuideAt(tester, _guidePoint(tester, inner, 4)), isTrue);
-      expect(await _hasGuideAt(tester, _guidePoint(tester, after, 0)), isTrue);
-    });
-
     testWidgets('guides can be disabled and respect the configured indent size',
         (tester) async {
       final hostKey = GlobalKey<_HostState>();
-      const code = 'root\n  child\n    grandchild';
+      const code = 'if a:\n  if b:\n    grandchild';
       final state = await _pump(tester,
-          activeLine: false, code: code, hostKey: hostKey, indentSize: 2);
+          activeLine: false,
+          code: code,
+          language: 'python',
+          hostKey: hostKey,
+          indentSize: 2);
       final field = _fieldFor(state.inController);
-      final child = _guidePoint(tester, field, code.indexOf('  child'));
+      final child = _guidePoint(tester, field, code.indexOf('  if b'));
       final nested =
           _guidePoint(tester, field, code.indexOf('    grandchild') + 2);
       expect(await _hasGuideAt(tester, child), isTrue);
@@ -1376,6 +994,24 @@ void main() {
       expect(await _hasGuideAt(tester, child), isTrue);
       expect(await _hasGuideAt(tester, nested), isTrue);
     });
+
+    for (final (language, code) in [
+      ('javascript', 'function a() {\n    if (b) {\n        c();\n\n    }\n}'),
+      ('css', '@media print {\n    a {\n        color: red;\n    }\n}'),
+      ('html', '<ul>\n    <li>\n        <b>a</b>\n    </li>\n</ul>'),
+    ]) {
+      testWidgets('there are no guides in $language', (tester) async {
+        final state = await _pump(tester,
+            code: code, language: language, activeLine: false);
+        final rowHeight =
+            state.getTextHeight(tester.element(_fieldFor(state.inController)));
+        final top = tester.getRect(_fieldFor(state.inController)).top;
+        for (var row = 0; row < code.split('\n').length; row++) {
+          expect(
+              await _guideCountAtRow(tester, top + (row + .5) * rowHeight), 0);
+        }
+      });
+    }
   });
 
   group('Theme lifecycle', () {

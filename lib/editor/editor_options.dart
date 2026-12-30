@@ -64,7 +64,7 @@ class EditorOptions {
   final Color? activeLineColor;
   final Color? activeLineBorderColor;
 
-  /// Draw structural guides for Python and whitespace guides for other languages.
+  /// Draw indentation guides in Python code. Other languages have none.
   final bool showIndentGuides;
 
   /// Fallback indentation unit. Python detects the file style unless overridden

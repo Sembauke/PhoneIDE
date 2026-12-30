@@ -276,7 +276,6 @@ class _CodeField extends StatelessWidget {
       required this.scrollController,
       required this.horizontalScrollController,
       required this.caretOffset,
-      required this.indentGuides,
       required this.onChanged,
       required this.onTap});
 
@@ -287,7 +286,6 @@ class _CodeField extends StatelessWidget {
   final TextStyle style;
   final _EditorTextLayout layout;
   final ValueListenable<int?> activeLine;
-  final List<_IndentGuideSegment> indentGuides;
   final PythonIndentModel? pythonModel;
   final TextInputFormatter? inputFormatter;
   final ValueChanged<EditorCommand> onCommand;
@@ -407,22 +405,6 @@ class _CodeField extends StatelessWidget {
                   layout: layout,
                   color: options.activeLineColor,
                   borderColor: options.activeLineBorderColor),
-              if (indentGuides.isNotEmpty)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _IndentGuidePainter(
-                          segments: indentGuides,
-                          layout: layout,
-                          region: region,
-                          color: options.indentGuideColor ??
-                              options.textColor.withValues(alpha: .18),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
               if (inputFormatter != null)
                 _PythonGuideHost(
                     model: pythonModel,

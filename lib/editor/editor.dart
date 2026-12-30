@@ -18,7 +18,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 part 'editor_document.dart';
 part 'editor_history.dart';
-part 'editor_indentation.dart';
 part 'editor_input.dart';
 part 'editor_layout.dart';
 part 'editor_text_layout.dart';
@@ -105,7 +104,6 @@ class EditorState extends State<Editor> {
   final _widthCache = _ContentWidthCache();
   @visibleForTesting
   int get debugContentWidthMeasurements => _widthCache.measurements;
-  final _indentGuideCache = _IndentGuideCache();
   final _values = <RegionPosition, TextEditingValue>{
     for (final position in RegionPosition.values)
       position: TextEditingValue.empty,
@@ -679,10 +677,6 @@ class EditorState extends State<Editor> {
     final contentWidth = _widthCache.measure(document, style, scaler,
         tabWidth: _isPython ? _pythonOptions.effectiveTabWidth : null);
     final pythonModel = _currentPythonModel;
-    final guides = options.showIndentGuides && pythonModel == null
-        ? _indentGuideCache.measure(
-            document, options.indentSize, widget.defaultLanguage, style, scaler)
-        : const <RegionPosition, List<_IndentGuideSegment>>{};
     final selection = Theme.of(context).textSelectionTheme;
     final content = TextFieldTapRegion(
       child: RawGestureDetector(
@@ -746,7 +740,6 @@ class EditorState extends State<Editor> {
                     Expanded(
                         child: _codeViewport(
                             document,
-                            guides,
                             style,
                             _textLayout,
                             math.max(
@@ -767,12 +760,8 @@ class EditorState extends State<Editor> {
             : content);
   }
 
-  Widget _codeViewport(
-          _EditorDocument document,
-          Map<RegionPosition, List<_IndentGuideSegment>> guides,
-          TextStyle style,
-          _EditorTextLayout layout,
-          double width) =>
+  Widget _codeViewport(_EditorDocument document, TextStyle style,
+          _EditorTextLayout layout, double width) =>
       ColoredBox(
         color: widget.options.backgroundColor,
         child: MediaQuery(
@@ -822,7 +811,6 @@ class EditorState extends State<Editor> {
                               ? (runs) => (_debugGuideGeometry ??=
                                   {})[region.position] = runs
                               : null,
-                          indentGuides: guides[region.position] ?? const [],
                           onChanged: (text) => handleTextChange(
                               text,
                               region.position,
