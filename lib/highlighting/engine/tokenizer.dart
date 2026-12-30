@@ -195,9 +195,16 @@ class _Scanner {
   /// with every pattern that isn't in it: quadratic in the line's length.
   final Map<RegExp, RegExpMatch?> _searches = Map.identity();
 
+  /// Where the `=>` is that ends [text], or -1.
+  late final int _finalArrow = () {
+    final code = text.trimRight();
+    return code.endsWith('=>') ? code.length - 2 : -1;
+  }();
+
   RegExpMatch? _search(AnchoredPattern pattern, int pos, int? anchorPosition) {
     final AnchoredPattern(:regex, :anchor, :regexAtAnchor) = pattern;
     if (regex == null) return null;
+    if (pattern.startsAtFinalArrow && pos < _finalArrow) pos = _finalArrow;
     if (anchor == SearchAnchor.exactPosition) {
       return searchAnchored(regex, anchor, text, pos, anchorPosition);
     }

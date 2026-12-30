@@ -111,12 +111,15 @@ class CompiledBeginEnd extends CompiledLeaf {
 
 class _FlagsAndAnchor {
   const _FlagsAndAnchor(this.source, this.sourceAtAnchor, this.anchor,
-      this.caseSensitive, this.unicode);
+      this.caseSensitive, this.unicode, this.startsAtFinalArrow);
   final String source;
   final String? sourceAtAnchor;
   final SearchAnchor anchor;
   final bool caseSensitive;
   final bool unicode;
+
+  /// See [AnchoredPattern.startsAtFinalArrow].
+  final bool startsAtFinalArrow;
 }
 
 class CompiledCapture {
@@ -201,6 +204,7 @@ class CompiledGrammar {
     return AnchoredPattern(
       _compile(analyzed.source, analyzed),
       analyzed.anchor,
+      startsAtFinalArrow: analyzed.startsAtFinalArrow,
       regexAtAnchor:
           sourceAtAnchor == null ? null : _compile(sourceAtAnchor, analyzed),
     );
@@ -212,6 +216,11 @@ class CompiledGrammar {
   /// would otherwise break the compact-substring matching `\G` analysis
   /// relies on, e.g. turning `(?!\G)` into `(?! \G )`.
   _FlagsAndAnchor _analyzeFlagsAndAnchor(String pattern) {
+    final startsAtFinalArrow = pattern.endsWith(notBeforeFinalArrow);
+    if (startsAtFinalArrow) {
+      pattern =
+          pattern.substring(0, pattern.length - notBeforeFinalArrow.length);
+    }
     final normalized = normalizePattern(pattern);
     final anchorAnalyzed = analyzeSearchAnchor(normalized.source);
     return _FlagsAndAnchor(
@@ -220,6 +229,7 @@ class CompiledGrammar {
       anchorAnalyzed.anchor,
       normalized.caseSensitive,
       normalized.unicode,
+      startsAtFinalArrow,
     );
   }
 

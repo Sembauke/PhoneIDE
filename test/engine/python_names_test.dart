@@ -47,6 +47,10 @@ void main() {
       check('class Dog: pass\nrex = «Dog»()\n«rex»', [type, variable]);
       check('from collections import namedtuple\n'
           'Point = namedtuple("Point", "x y")\n«Point»(1, 2)', [type]);
+      check('from builtins import int as integer, print as show, IOError as E\n'
+          '«integer»(3)\n«show»(«E»)', [type, function, type]);
+      check('import builtins\nbuiltins.«int»(builtins.«len»("a"))',
+          [type, function]);
       check('Number = int | None\nNames = list[str]\n«Number», «Names»',
           [variable, type]);
     });

@@ -135,14 +135,25 @@ bool _hasTopLevelAlternation(String pattern) {
 /// A compiled pattern together with how to search it, per
 /// [analyzeSearchAnchor].
 class AnchoredPattern {
-  const AnchoredPattern(this.regex, this.anchor, {this.regexAtAnchor});
+  const AnchoredPattern(this.regex, this.anchor,
+      {this.regexAtAnchor, this.startsAtFinalArrow = false});
 
   final RegExp? regex;
 
   /// For [SearchAnchor.mixed]; see [AnalyzedPattern.sourceAtAnchor].
   final RegExp? regexAtAnchor;
   final SearchAnchor anchor;
+
+  /// Whether [regex] came without its [notBeforeFinalArrow], so that it may
+  /// not match before the `=>` that ends the line, if there is one.
+  final bool startsAtFinalArrow;
 }
+
+/// How the TypeScript grammars say that a `=` isn't followed by an arrow at the
+/// end of the line. As a part of the pattern, it reads the rest of the line for
+/// every `=`, which takes seconds on a line of 100 KB. The answer is the same
+/// for all of them, so `tokenizer.dart` looks for that arrow once instead.
+const notBeforeFinalArrow = r'(?!\s*.*=>\s*$)';
 
 /// Debug builds only: how many characters forward searches have covered, so
 /// tests can check that the total grows in step with a line's length.

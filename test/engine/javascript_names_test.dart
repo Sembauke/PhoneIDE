@@ -177,6 +177,35 @@ void main() {
         '<script>\nconst n = 1;\n</script>\n<p title="n">n</p>\n'
             '<script>\nif («n») { let n; «n»; }\n</script>',
         [constant, variable]);
+    // As in VS Code, that goes for modules too, where the first one counts.
+    check(
+        'html',
+        '<script type="module">\nconst n = () => 1;\n</script>\n'
+            '<script type="module">\nconst n = 2;\n«n»;\n</script>',
+        [function]);
+  });
+
+  test('CSS in a page has no names', () {
+    const code = '<style>\nbody { overflow: scroll; }\n'
+        '@media print { a { color: red; } }\n</style>\n'
+        '<p style="overflow: scroll">';
+    final colors =
+        colorsOf(registry.buildTextSpan(text: code, language: 'html'));
+    for (final word in ['scroll;', 'print', 'scroll"']) {
+      expect(colors[code.indexOf(word)], isNot(function), reason: word);
+    }
+  });
+
+  test('a method that is only just started', () {
+    for (final language in ['js', 'jsx', 'ts', 'tsx']) {
+      for (final code in [
+        'class A { foo() { return this.foo; } *',
+        'class A { foo() { return this.foo; } static async *',
+        'const a = { foo() { return a.foo; }, *',
+      ]) {
+        registry.buildTextSpan(text: code, language: language);
+      }
+    }
   });
 
   test('a new declaration recolors the lines that use it', () {

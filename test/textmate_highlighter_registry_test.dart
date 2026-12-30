@@ -1,10 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phone_ide/controller/custom_text_controller.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
+import 'package:phone_ide/phone_ide.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('TextEditingControllerIDE', () {
+    testWidgets('gets its colors once the grammars have loaded',
+        (tester) async {
+      final registry = TextMateHighlighterRegistry.instance
+        ..configureForTests();
+      final controller = TextEditingControllerIDE(language: 'js')
+        ..text = 'const x = 1;';
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(const SizedBox());
+      TextSpan render() => controller.buildTextSpan(
+          context: tester.element(find.byType(SizedBox)),
+          withComposing: false);
+
+      expect(render().children, isNull);
+      await tester.runAsync(registry.initialize);
+      expect(render().children, isNotEmpty);
+    });
+
+    testWidgets('gives plain text the foreground of its theme',
+        (tester) async {
+      final controller = TextEditingControllerIDE(language: 'txt')
+        ..text = 'hello'
+        ..syntaxTheme = EditorSyntaxTheme.everforestDark
+            .copyWith(foreground: Colors.black);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(const SizedBox());
+      final span = controller.buildTextSpan(
+          context: tester.element(find.byType(SizedBox)),
+          style: const TextStyle(color: Colors.white),
+          withComposing: false);
+
+      expect(span.toPlainText(), 'hello');
+      expect(span.style?.color, Colors.black);
+    });
+  });
 
   group('TextMateHighlighterRegistry', () {
     test('canonicalizes supported language aliases', () {

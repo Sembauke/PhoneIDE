@@ -128,7 +128,9 @@ _Code _readLine(String line, List<Token> tokens) {
   for (final token in tokens) {
     if (token.scopes.isEmpty) continue;
     final scope = token.scopes.last;
-    if (scope.endsWith('.html') || scope.endsWith('.derivative')) {
+    if (scope.endsWith('.html') ||
+        scope.endsWith('.derivative') ||
+        scope.endsWith('.css')) {
       if (code.types.isEmpty || code.types.last != _reset) {
         code.add(_reset, token.start, '');
       }
@@ -1285,7 +1287,7 @@ class _Analyzer {
         isAccessor |= texts[i] == 'get' || texts[i] == 'set';
         if (++i >= end) return members;
       }
-      if (_is(i, '*')) i++;
+      if (_is(i, '*') && ++i >= end) return members;
       if (_isWord(i, 'constructor')) {
         if (_is(i + 1, '(')) {
           if (shape.kind == _ShapeKind.instance) {

@@ -201,6 +201,32 @@ void main() {
         expect(long, lessThan(short * 15));
       });
     }
+
+    test('many declarations take about as long as other code', () {
+      int time(String code) {
+        final watch = Stopwatch()..start();
+        tokenize('javascript', code * (120000 ~/ code.length));
+        return watch.elapsedMicroseconds;
+      }
+
+      time('v1 = 1; ');
+      // It took more than 30 times as long when every `=` read the whole line.
+      expect(time('let v1 = 1; '), lessThan(time('v1 = 1; ') * 12));
+    });
+
+    test('an arrow at the end of the line', () {
+      String scopeOfLast(String line, String text) => tokenize('javascript', line)
+          .lastWhere((t) => line.substring(t.start, t.end).trim() == text)
+          .scopes
+          .join(' ');
+
+      // Only the `=` of the arrow itself and those after it start a value.
+      expect(scopeOfLast('let a = 1, b = (c) => {', '1'), contains('numeric'));
+      expect(scopeOfLast('let a = 1, b = (c) =>', '=>'),
+          contains('storage.type.function.arrow'));
+      expect(scopeOfLast('let a = 1, b = (c) =>  ', '=>'),
+          contains('storage.type.function.arrow'));
+    });
   });
 
   group('unfinished code never hangs', () {

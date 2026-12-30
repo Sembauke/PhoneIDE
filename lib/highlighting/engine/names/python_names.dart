@@ -848,7 +848,7 @@ final _parsedModules = <String, Map<String, NameKind>>{};
 Map<String, NameKind>? _moduleNames(String? module) {
   if (module == null) return null;
   final listing = pythonModules[module];
-  if (listing == null || module == 'builtins') return null;
+  if (listing == null) return null;
   return _parsedModules[module] ??= _parseKinds(listing);
 }
 
@@ -1823,6 +1823,10 @@ class _Analyzer {
   }
 
   _Entity _fromLibrary(String module, String name, NameKind kind) {
+    if (module == 'builtins' && kind != NameKind.variable) {
+      return _Entity(kind == NameKind.alias ? NameKind.type : kind,
+          builtin: name);
+    }
     switch (kind) {
       case NameKind.module:
         return _Entity(kind, module: '$module.$name');

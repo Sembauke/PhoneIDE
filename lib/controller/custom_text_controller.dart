@@ -50,8 +50,10 @@ class TextEditingControllerIDE extends TextEditingController {
     // A new highlighter per distinct language keeps this region's own
     // incremental cache from being thrown away by, or itself confusing, a
     // highlighter for some other language the controller used earlier.
-    if (_highlighterLanguage != _language) {
-      _highlighter = TextMateHighlighterRegistry.instance.highlighterFor(_language);
+    // There is none until the grammars have loaded, so keep asking until then.
+    final registry = TextMateHighlighterRegistry.instance;
+    if (_highlighter == null || _highlighterLanguage != _language) {
+      _highlighter = registry.highlighterFor(_language);
       _highlighterLanguage = _language;
     }
     _highlighter
@@ -62,7 +64,12 @@ class TextEditingControllerIDE extends TextEditingController {
           style: style,
           syntaxTheme: syntaxTheme,
         ) ??
-        TextSpan(style: style, text: text);
+        registry.buildTextSpan(
+          text: text,
+          language: _language,
+          style: style,
+          syntaxTheme: syntaxTheme,
+        );
     if (!withComposing ||
         !value.isComposingRangeValid ||
         value.composing.isCollapsed) {
