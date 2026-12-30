@@ -3,8 +3,7 @@ part of 'editor.dart';
 final _pythonBlock = RegExp(
     r'^(?:(?:async\s+)?(?:def|for|with)|class|if|elif|else|while|try|except|finally|match|case)\b');
 
-// Basic block-opening detection shared by Enter and blank-row guides. Scan
-// once, retaining quote/comment state between rows; indices are zero-based.
+// Basic block-opening detection for Enter. Scan once, retaining quote/comment state between rows; indices are zero-based.
 Set<int> _blockOpeningLines(String text, String language) {
   final normalized = language.toLowerCase();
   final python = normalized == 'python' || normalized == 'py';
