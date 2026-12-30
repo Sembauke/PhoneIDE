@@ -270,8 +270,8 @@ class EditorState extends State<Editor> {
         separators: _regionSeparators,
       );
 
-  /// Lets each region know what is around it, so that a function defined in
-  /// one is colored as a function in the others.
+  /// Lets each region know what is around it, so that it is highlighted as a
+  /// part of the whole file.
   void _shareSurroundings(_EditorDocument document) {
     final texts = [for (final region in document.regions) region.text];
     for (final (index, region) in document.regions.indexed) {
@@ -708,7 +708,7 @@ class EditorState extends State<Editor> {
         math.max(options.linebarWidth, numberWidth + _gutterPadding);
     final contentWidth = _widthCache.measure(document, style, scaler,
         tabWidth: _isPython ? _pythonOptions.effectiveTabWidth : null);
-    if (_isPython) _shareSurroundings(document);
+    _shareSurroundings(document);
     final pythonModel = _currentPythonModel;
     final guides = options.showIndentGuides && pythonModel == null
         ? _indentGuideCache.measure(

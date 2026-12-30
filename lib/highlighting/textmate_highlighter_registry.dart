@@ -81,7 +81,8 @@ class TextMateHighlighterRegistry {
 
     final grammar = _registry.grammarForLanguage(canonical);
     if (grammar == null) return null;
-    return IncrementalHighlighter(grammar);
+    return IncrementalHighlighter(grammar,
+        isTypeScript: canonical == 'typescript' || canonical == 'tsx');
   }
 
   void _logUnsupportedLanguage(String language) {

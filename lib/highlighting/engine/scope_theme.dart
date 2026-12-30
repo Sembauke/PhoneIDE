@@ -7,8 +7,8 @@
 ///
 /// The mapping is the one VS Code's default "Dark Modern" theme makes (see
 /// `assets/grammars/ATTRIBUTION.md`), so that what shares a color there shares
-/// a field here. In Python, [colorForPythonName] adds what the grammar can't
-/// know, like VS Code's Python extension does there.
+/// a field here. [colorForName] adds what a grammar can't know, like VS Code
+/// does with what it knows about a program's names.
 ///
 /// [colorForScopes] checks the innermost (last) scope first, falling back
 /// outward, and within one scope the most specific selector wins, as in
@@ -18,7 +18,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../editor/editor_syntax_theme.dart';
-import 'python_names.dart';
+import 'names/name_kind.dart';
 
 Color colorForScopes(List<String> scopes, EditorSyntaxTheme theme) {
   for (var i = scopes.length - 1; i >= 0; i--) {
@@ -41,19 +41,15 @@ Color colorForToken(String text, List<String> scopes, EditorSyntaxTheme theme) {
   return color;
 }
 
-/// The color for a name in Python code, or null to keep the one its [scopes]
-/// give it.
-Color? colorForPythonName(
-    PythonNameKind kind, List<String> scopes, EditorSyntaxTheme theme) {
+/// The color for a name in a program, or null to keep the one its scopes give
+/// it.
+Color? colorForName(NameKind kind, EditorSyntaxTheme theme) {
   return switch (kind) {
-    PythonNameKind.unknown => null,
-    PythonNameKind.function => theme.function,
-    PythonNameKind.type ||
-    PythonNameKind.alias ||
-    PythonNameKind.module =>
-      theme.type,
-    PythonNameKind.variable || PythonNameKind.argument => theme.variable,
-    PythonNameKind.constant => theme.constant,
+    NameKind.unknown => null,
+    NameKind.function => theme.function,
+    NameKind.type || NameKind.alias || NameKind.module => theme.type,
+    NameKind.variable || NameKind.argument => theme.variable,
+    NameKind.constant => theme.constant,
   };
 }
 

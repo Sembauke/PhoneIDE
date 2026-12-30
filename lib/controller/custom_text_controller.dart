@@ -16,8 +16,8 @@ class TextEditingControllerIDE extends TextEditingController {
   int? indentTabWidth;
 
   /// The lines above and below this text, if it is part of a longer document.
-  /// Only used to know what the names in Python code stand for. Takes effect
-  /// the next time the text is built.
+  /// Only used to highlight this text as a part of it. Takes effect the next
+  /// time the text is built.
   String? textBefore;
   String? textAfter;
   final TextStyle? font;

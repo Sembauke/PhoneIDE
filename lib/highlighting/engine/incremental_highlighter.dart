@@ -12,27 +12,30 @@
 /// document: unrelated text would simply invalidate the whole cache on the
 /// first call, which is correct but pointless.
 ///
-/// Python gets one more step: `python_names.dart` reads the whole document to
-/// find out what each name in it stands for, which the grammar can't tell.
+/// Languages with names get one more step: the files in `names/` read the whole
+/// document to find out what each name in it stands for, which a grammar can't
+/// tell.
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'compiled_grammar.dart';
-import 'python_names.dart';
+import 'names/javascript_names.dart';
+import 'names/name_kind.dart';
+import 'names/python_names.dart';
 import 'scope_theme.dart';
 import 'tokenizer.dart';
 import '../../editor/editor_syntax_theme.dart';
 
-/// The names on a line: where each starts and ends, and the index of its
-/// [PythonNameKind], one after another.
-typedef _LineNames = List<int>;
-
 class IncrementalHighlighter {
-  IncrementalHighlighter(this.grammar);
+  IncrementalHighlighter(this.grammar, {this.isTypeScript = false});
 
   final CompiledGrammar grammar;
+
+  /// Whether this is TypeScript or TSX. JSX has the grammar of TSX, so that
+  /// can't tell.
+  final bool isTypeScript;
 
   List<String> _lines = const [];
   List<List<Token>> _tokensByLine = const [];
@@ -43,25 +46,30 @@ class IncrementalHighlighter {
   /// [_tokensByLine]: null marks a line whose span hasn't been built yet
   /// for the current theme, either because its tokens just changed (see
   /// [_update]) or because [_spansTheme] no longer matches (see
-  /// [buildTextSpan]). A line is also rebuilt when the [_LineNames] it was
+  /// [buildTextSpan]). A line is also rebuilt when the [LineNames] it was
   /// built with have changed. Rebuilding a span from already-known tokens is just
   /// a handful of substring calls, far cheaper than tokenizing, but doing
   /// it for every line on every call was still the dominant cost for a
   /// small edit in a large document -- this cache is what makes rendering
   /// scale with what changed rather than with the document's total size.
-  List<(TextSpan, _LineNames)?> _spansByLine = const [];
+  List<(TextSpan, LineNames)?> _spansByLine = const [];
   EditorSyntaxTheme? _spansTheme;
   TextSpan? _newlineSpan;
 
   /// For a document that is edited in parts, the lines above and below this
-  /// one, or null if there are none. Python names that are defined there are
-  /// known here too.
+  /// one, or null if there are none. What is written there counts here too: a
+  /// comment or a `<script>` that starts above goes on here, and the names that
+  /// are defined there are known.
   String? textBefore;
   String? textAfter;
 
   late final bool _isPython = grammar.scopeName == 'source.python';
-  List<_LineNames> _namesByLine = const [];
-  (String?, String, String?)? _namesSource;
+  late final bool _hasJavaScript =
+      const {'source.js', 'source.ts', 'source.tsx'}
+              .contains(grammar.scopeName) ||
+          grammar.scopeName.startsWith('text.html');
+  List<LineNames> _namesByLine = const [];
+  String? _namesSource;
 
   /// How many lines the most recent [buildTextSpan] call actually ran
   /// through [tokenizeLine], rather than reusing from cache -- exposed so
@@ -77,7 +85,11 @@ class IncrementalHighlighter {
   /// outermost span needs it, since [TextSpan] inherits unset style fields
   /// from its ancestors.
   TextSpan buildTextSpan(String text, {TextStyle? style, EditorSyntaxTheme? syntaxTheme}) {
-    _update(text);
+    final before = textBefore == null ? '' : '$textBefore\n';
+    final document = textAfter == null ? '$before$text' : '$before$text\n$textAfter';
+    _update(document);
+    final first = '\n'.allMatches(before).length;
+    final last = first + '\n'.allMatches(text).length;
     final theme = syntaxTheme ?? EditorSyntaxTheme.everforestDark;
 
     if (_spansTheme != theme) {
@@ -90,9 +102,9 @@ class IncrementalHighlighter {
       _spansTheme = theme;
     }
 
-    if (_isPython) _updateNames(text);
-    for (var i = 0; i < _lines.length; i++) {
-      final names = _isPython ? _namesByLine[i] : const <int>[];
+    _updateNames(document);
+    for (var i = first; i <= last; i++) {
+      final names = i < _namesByLine.length ? _namesByLine[i] : const <int>[];
       final built = _spansByLine[i];
       if (built == null || !listEquals(built.$2, names)) {
         _spansByLine[i] =
@@ -101,9 +113,9 @@ class IncrementalHighlighter {
     }
 
     final children = <TextSpan>[];
-    for (var i = 0; i < _spansByLine.length; i++) {
+    for (var i = first; i <= last; i++) {
       children.add(_spansByLine[i]!.$1);
-      if (i < _spansByLine.length - 1) children.add(_newlineSpan!);
+      if (i < last) children.add(_newlineSpan!);
     }
 
     return TextSpan(style: style, children: children);
@@ -119,7 +131,7 @@ class IncrementalHighlighter {
   /// doc) separate, shared newline span between lines instead.
   ///
   /// What is known about a name in [names] goes before what the grammar says.
-  TextSpan _buildLineSpan(String line, List<Token> tokens, _LineNames names,
+  TextSpan _buildLineSpan(String line, List<Token> tokens, LineNames names,
       EditorSyntaxTheme theme) {
     final children = <TextSpan>[];
     Color? pendingColor;
@@ -142,8 +154,8 @@ class IncrementalHighlighter {
       var at = start;
       while (name < names.length && names[name] < end) {
         final nameEnd = names[name + 1];
-        final color = colorForPythonName(
-            PythonNameKind.values[names[name + 2]], scopes, theme);
+        final color =
+            colorForName(NameKind.values[names[name + 2]], theme);
         final from = names[name] > at ? names[name] : at;
         final to = nameEnd < end ? nameEnd : end;
         if (color != null && to > from) {
@@ -171,21 +183,22 @@ class IncrementalHighlighter {
     return TextSpan(children: children);
   }
 
-  /// Looks up the names in [text], as part of the document around it.
-  void _updateNames(String text) {
-    final source = (textBefore, text, textAfter);
-    if (source == _namesSource) return;
-    _namesSource = source;
-
-    final before = textBefore == null ? '' : '$textBefore\n';
-    final after = textAfter == null ? '' : '\n$textAfter';
-    final names = pythonNames('$before$text$after');
-    final byLine = <_LineNames>[];
-    var next = 0;
-    var start = before.length;
-    while (next < names.length && names.starts[next] < start) {
-      next++;
+  /// Looks up what the names in [document] stand for.
+  void _updateNames(String document) {
+    if (document == _namesSource) return;
+    _namesSource = document;
+    if (_hasJavaScript) {
+      _namesByLine = javaScriptNames(_lines, _tokensByLine,
+          isTypeScript: isTypeScript);
+    } else if (_isPython) {
+      _namesByLine = _splitByLine(pythonNames(document));
     }
+  }
+
+  List<LineNames> _splitByLine(NamesInText names) {
+    final byLine = <LineNames>[];
+    var next = 0;
+    var start = 0;
     for (final line in _lines) {
       final end = start + line.length;
       final first = next;
@@ -203,7 +216,7 @@ class IncrementalHighlighter {
             ]);
       start = end + 1;
     }
-    _namesByLine = byLine;
+    return byLine;
   }
 
   void _update(String text) {

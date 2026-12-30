@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:phone_ide/highlighting/engine/python_names.dart';
+import 'package:phone_ide/highlighting/engine/names/python_names.dart';
+import 'package:phone_ide/highlighting/engine/names/name_kind.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
 import 'package:phone_ide/phone_ide.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../editor_test_helpers.dart';
 
-const function = PythonNameKind.function;
-const type = PythonNameKind.type;
-const module = PythonNameKind.module;
-const variable = PythonNameKind.variable;
-const constant = PythonNameKind.constant;
-const unknown = PythonNameKind.unknown;
+const function = NameKind.function;
+const type = NameKind.type;
+const module = NameKind.module;
+const variable = NameKind.variable;
+const constant = NameKind.constant;
+const unknown = NameKind.unknown;
 
 /// Checks the kind of the names between `«` and `»` in [marked], in order.
-void check(String marked, List<PythonNameKind> expected) {
+void check(String marked, List<NameKind> expected) {
   final starts = <int>[];
   final code = StringBuffer();
   for (final part in marked.split(RegExp(r'(?=«)|»'))) {

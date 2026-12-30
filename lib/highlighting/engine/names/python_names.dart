@@ -22,7 +22,7 @@
 /// Where it can't know (other libraries, attributes of unknown objects), it
 /// goes by how the name is written and used: `np.zeros(3)` is a function
 /// because it is called, `pd.DataFrame` a type because of its capitals. A name
-/// that is defined nowhere stays [PythonNameKind.unknown] and keeps the color
+/// that is defined nowhere stays [NameKind.unknown] and keeps the color
 /// the grammar gives it.
 ///
 /// Code that is still being typed is the normal case, so nothing here ever
@@ -31,43 +31,10 @@ library;
 
 import 'dart:typed_data';
 
+import 'name_kind.dart';
 import 'python_library.dart';
 
-enum PythonNameKind {
-  /// Defined nowhere that this file shows.
-  unknown,
-  function,
-
-  /// A class, or anything else that is used as a type.
-  type,
-  module,
-
-  /// A variable, parameter or attribute.
-  variable,
-
-  /// A variable written in capitals or marked `Final`, or a member of an enum.
-  constant,
-
-  /// The name in `f(name=value)`.
-  argument,
-
-  /// Only in the list of the library: another name for a type, like
-  /// `threading.Lock`. A type when it is imported, else a variable.
-  alias,
-}
-
-/// The names in a file, in order. Offsets count from the start of the text.
-class PythonNames {
-  const PythonNames(this.starts, this.ends, this.kinds);
-
-  final List<int> starts;
-  final List<int> ends;
-  final List<PythonNameKind> kinds;
-
-  int get length => starts.length;
-}
-
-PythonNames pythonNames(String text) => _Analyzer(_tokenize(text)).run();
+NamesInText pythonNames(String text) => _Analyzer(_tokenize(text)).run();
 
 // Tokens. Operators that matter have a type of their own.
 const _end = 0;
@@ -795,7 +762,7 @@ class _Entity {
   const _Entity(this.kind,
       {this.cls, this.module, this.builtin, this.library, this.held});
 
-  final PythonNameKind kind;
+  final NameKind kind;
 
   /// The class itself, or for a variable, the class it holds an instance of.
   final _Class? cls;
@@ -810,18 +777,18 @@ class _Entity {
 
   _Entity get value => held ?? this;
 
-  bool get isType => kind == PythonNameKind.type;
+  bool get isType => kind == NameKind.type;
 }
 
-const _unknown = _Entity(PythonNameKind.unknown);
-const _function = _Entity(PythonNameKind.function);
-const _type = _Entity(PythonNameKind.type);
-const _variable = _Entity(PythonNameKind.variable);
-const _constant = _Entity(PythonNameKind.constant);
+const _unknown = _Entity(NameKind.unknown);
+const _function = _Entity(NameKind.function);
+const _type = _Entity(NameKind.type);
+const _variable = _Entity(NameKind.variable);
+const _constant = _Entity(NameKind.constant);
 
 /// Imported, but nothing tells what it is. Not const, or it would be the same
 /// object as [_unknown].
-final _imported = _Entity(PythonNameKind.unknown);
+final _imported = _Entity(NameKind.unknown);
 
 /// Part of an expression: a name, or a member of [base].
 class _Node {
@@ -864,12 +831,12 @@ const _typeFactories = {
   'dataclasses': {'make_dataclass'},
 };
 
-Map<String, PythonNameKind> _parseKinds(String listing) {
-  final result = <String, PythonNameKind>{};
-  var kind = PythonNameKind.unknown;
+Map<String, NameKind> _parseKinds(String listing) {
+  final result = <String, NameKind>{};
+  var kind = NameKind.unknown;
   for (final word in listing.split(' ')) {
     if (word.endsWith(':')) {
-      kind = PythonNameKind.values.byName(word.substring(0, word.length - 1));
+      kind = NameKind.values.byName(word.substring(0, word.length - 1));
     } else {
       result[word] = kind;
     }
@@ -877,15 +844,15 @@ Map<String, PythonNameKind> _parseKinds(String listing) {
   return result;
 }
 
-final _parsedModules = <String, Map<String, PythonNameKind>>{};
-Map<String, PythonNameKind>? _moduleNames(String? module) {
+final _parsedModules = <String, Map<String, NameKind>>{};
+Map<String, NameKind>? _moduleNames(String? module) {
   if (module == null) return null;
   final listing = pythonModules[module];
   if (listing == null || module == 'builtins') return null;
   return _parsedModules[module] ??= _parseKinds(listing);
 }
 
-final Map<String, PythonNameKind> _builtins =
+final Map<String, NameKind> _builtins =
     _parseKinds(pythonModules['builtins']!);
 final Map<String, Set<String>> _builtinMethods = {
   for (final MapEntry(:key, :value) in pythonBuiltinMethods.entries)
@@ -921,7 +888,7 @@ class _Analyzer {
   late final int _typeWord = tokens.numberOf('type');
   late final int _underscore = tokens.numberOf('_');
 
-  PythonNames run() {
+  NamesInText run() {
     final module = _Scope(_ScopeKind.module, null);
     while (_types[_at] != _end) {
       _statement(module);
@@ -956,21 +923,21 @@ class _Analyzer {
       answers[use.token] = 1 +
           (entity?.kind ??
                   (use.called
-                      ? PythonNameKind.argument
-                      : PythonNameKind.module))
+                      ? NameKind.argument
+                      : NameKind.module))
               .index;
     }
 
     final starts = <int>[];
     final ends = <int>[];
-    final kinds = <PythonNameKind>[];
+    final kinds = <NameKind>[];
     for (var i = 0; i < answers.length; i++) {
       if (answers[i] == 0) continue;
       starts.add(tokens.start[i]);
       ends.add(tokens.end[i]);
-      kinds.add(PythonNameKind.values[answers[i] - 1]);
+      kinds.add(NameKind.values[answers[i] - 1]);
     }
-    return PythonNames(starts, ends, kinds);
+    return NamesInText(starts, ends, kinds);
   }
 
   // Finding things in a stretch of tokens, without looking inside brackets.
@@ -1851,23 +1818,23 @@ class _Analyzer {
     if (kind == null) {
       return fallback == null ? _unknown : _entity(fallback, name);
     }
-    return _Entity(kind == PythonNameKind.alias ? PythonNameKind.type : kind,
+    return _Entity(kind == NameKind.alias ? NameKind.type : kind,
         builtin: text);
   }
 
-  _Entity _fromLibrary(String module, String name, PythonNameKind kind) {
+  _Entity _fromLibrary(String module, String name, NameKind kind) {
     switch (kind) {
-      case PythonNameKind.module:
+      case NameKind.module:
         return _Entity(kind, module: '$module.$name');
-      case PythonNameKind.alias:
-        return _Entity(PythonNameKind.type, library: (module, name));
-      case PythonNameKind.variable:
+      case NameKind.alias:
+        return _Entity(NameKind.type, library: (module, name));
+      case NameKind.variable:
         if (_isCapitals(name)) return _constant;
         // `from os import path`
         final path = '$module.$name';
         if (_moduleNames(path) != null) {
           return _Entity(kind,
-              held: _Entity(PythonNameKind.module, module: path));
+              held: _Entity(NameKind.module, module: path));
         }
         return _variable;
       default:
@@ -1893,11 +1860,11 @@ class _Analyzer {
       case _BindingKind.def:
         return binding.isProperty ? _variable : _function;
       case _BindingKind.classDef:
-        return _Entity(PythonNameKind.type, cls: binding.cls);
+        return _Entity(NameKind.type, cls: binding.cls);
       case _BindingKind.type:
         return _type;
       case _BindingKind.module:
-        return _Entity(PythonNameKind.module, module: binding.module);
+        return _Entity(NameKind.module, module: binding.module);
       case _BindingKind.from:
         final module = binding.module;
         final imported = tokens.names[binding.imported];
@@ -1906,13 +1873,13 @@ class _Analyzer {
         final path = '$module.$imported';
         if (module != null &&
             (_moduleNames(path) != null || _importedPaths.contains(path))) {
-          return _Entity(PythonNameKind.module, module: path);
+          return _Entity(NameKind.module, module: path);
         }
         final entity =
             _byConvention(imported, _called.contains(binding.renamed));
         return identical(entity, _unknown) ? _imported : entity;
       case _BindingKind.parameter:
-        return _Entity(PythonNameKind.variable,
+        return _Entity(NameKind.variable,
             cls: binding.cls ?? _annotated(binding));
       case _BindingKind.other:
         return _isCapitals(name) ? _constant : _variable;
@@ -1933,21 +1900,21 @@ class _Analyzer {
         if (binding.value case (final i, final end)) {
           entity = _assigned(i, end, binding.scope!);
         }
-        if (entity.kind == PythonNameKind.variable && annotation != null) {
+        if (entity.kind == NameKind.variable && annotation != null) {
           entity = _Entity(entity.kind, cls: _annotated(binding));
         }
         // Another name for a type is a type too, but only if that is all the
         // name is for.
-        if (entity.kind == PythonNameKind.function ||
-            entity.kind == PythonNameKind.module ||
+        if (entity.kind == NameKind.function ||
+            entity.kind == NameKind.module ||
             entity.isType &&
                 (binding.isAttribute ||
                     scope!.kind == _ScopeKind.classBody ||
                     (scope.bindings[id]?.hasParameter ?? false))) {
-          entity = _Entity(PythonNameKind.variable, held: entity);
+          entity = _Entity(NameKind.variable, held: entity);
         }
-        if (entity.kind == PythonNameKind.variable && _isCapitals(name)) {
-          return _Entity(PythonNameKind.constant,
+        if (entity.kind == NameKind.variable && _isCapitals(name)) {
+          return _Entity(NameKind.constant,
               cls: entity.cls, held: entity.held);
         }
         return entity;
@@ -1983,11 +1950,11 @@ class _Analyzer {
       case _Shape.name:
         final entity = _evaluate(node, scope);
         return switch (entity.kind) {
-          PythonNameKind.function ||
-          PythonNameKind.type ||
-          PythonNameKind.module =>
+          NameKind.function ||
+          NameKind.type ||
+          NameKind.module =>
             entity,
-          _ => _Entity(PythonNameKind.variable, cls: entity.cls),
+          _ => _Entity(NameKind.variable, cls: entity.cls),
         };
       case _Shape.call:
         final entity = _evaluate(node.base!, scope);
@@ -1997,7 +1964,7 @@ class _Analyzer {
         }
         if (entity.builtin == 'type') return _type;
         return entity.isType
-            ? _Entity(PythonNameKind.variable, cls: entity.cls)
+            ? _Entity(NameKind.variable, cls: entity.cls)
             : _variable;
       case _Shape.subscript:
         return _isTypeSubscript(node, scope) ? _type : _variable;
@@ -2031,19 +1998,19 @@ class _Analyzer {
 
   _Entity _attribute(_Entity base, int name, bool called) {
     final text = tokens.names[name];
-    if (base.kind == PythonNameKind.module) {
+    if (base.kind == NameKind.module) {
       final module = base.module;
       final path = '$module.$text';
       final isModule =
           _importedPaths.contains(path) || _moduleNames(path) != null;
       final kind = _moduleNames(module)?[text];
-      if (kind != null && !(isModule && kind == PythonNameKind.variable)) {
+      if (kind != null && !(isModule && kind == NameKind.variable)) {
         final entity = _fromLibrary(module!, text, kind);
-        return kind == PythonNameKind.alias
-            ? _Entity(PythonNameKind.variable, held: entity)
+        return kind == NameKind.alias
+            ? _Entity(NameKind.variable, held: entity)
             : entity;
       }
-      if (isModule) return _Entity(PythonNameKind.module, module: path);
+      if (isModule) return _Entity(NameKind.module, module: path);
       final entity = _byConvention(text, called);
       return identical(entity, _unknown) ? _variable : entity;
     }

@@ -171,20 +171,20 @@ void main() {
           'user': theme.constant,
           '=': theme.operator,
           'new': theme.keyword,
-          'Error': theme.function,
+          'Error': theme.type,
           r'${': theme.keyword,
           'this': theme.keyword,
           r'\n': theme.escape,
           'null': theme.keyword,
           '4': theme.number,
         });
-        expectColors(language, 'if (a) { return Object.keys({ b: /c+/ }); }', {
+        expectColors(language, 'if (a) { return Object.keys({ x: /c+/ }); }', {
           'if': theme.controlKeyword,
           'a': theme.variable,
           'return': theme.controlKeyword,
-          'Object': theme.variable,
+          'Object': theme.type,
           'keys': theme.function,
-          'b': theme.variable,
+          'x': theme.variable,
           '/c': theme.regexp,
           '+': theme.escape,
         });
