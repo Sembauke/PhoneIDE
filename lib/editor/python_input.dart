@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'python_indentation.dart';
 
-const _mostEarlierPairs = 200;
+const _mostEarlierPairs = 2000;
 
 /// Python editing operations expressed as single full-document transactions.
 ///
@@ -162,7 +162,8 @@ class PythonInputEngine {
     }
 
     if (!collapsed && selectionReplacement && inserted.length == 1) {
-      final surrounded = _surround(oldValue, inserted, editableStart, end);
+      final surrounded = _surround(oldValue, inserted, editableStart, end,
+          isCurly: typed != newValue.text);
       if (surrounded != null) return surrounded;
     }
 
@@ -237,29 +238,32 @@ class PythonInputEngine {
     }
     final analysis = model ?? _analyze(text);
     if (isQuote) _findTripleQuotes(analysis, text, caret, character);
-    final pair = _pairAt(next, character);
+    var pair = _pairAt(next, character);
+    if (pair != null && analysis.contextAt(pair.open).isText != pair.isText) {
+      // It was code when it was added, and is in a string or comment now.
+      pair = null;
+    }
+    final context = analysis.contextAt(caret);
+    // In a comment or a string it is text, the one further on is code.
+    if (next > caret && context.isText) return null;
     final inIndentation =
         text.substring(_lineStart(text, caret), caret).trim().isEmpty;
     // One that wasn't added stays on its own line.
     if (pair == null && next > caret && !inIndentation) return null;
-    if (pair == null || !isQuote) {
-      final context = analysis.contextAt(caret);
-      // In a comment or a string it is text, the one further on is code.
-      if (next > caret && (context.inComment || context.inString)) return null;
-      if (pair != null && analysis.contextAt(pair.open).inComment) return null;
-      // One that wasn't added is still not needed twice.
-      final isNeeded = isQuote
-          ? !context.inString || analysis.contextAt(caret + 1).inString
-          : context.inString ||
-              context.inComment ||
-              context.bracketDepth == 0 ||
-              !_allClosedAfter(analysis, caret);
-      final isAdded = pair != null &&
-          // It may be for another bracket that was opened in between.
-          context.bracketDepth <=
-              analysis.contextAt(pair.open + 1).bracketDepth;
-      if (isNeeded && !isAdded) return null;
-    }
+    // One that wasn't added is still not needed twice.
+    final isNeeded = isQuote
+        ? !context.isText ||
+            context.inComment ||
+            analysis.contextAt(caret + 1).stringDepth >= context.stringDepth
+        : context.isText ||
+            context.bracketDepth == 0 ||
+            _isUnclosed(analysis, text, caret, character);
+    final isAdded = pair != null &&
+        // It may be for another bracket that was opened in between.
+        (isQuote ||
+            context.bracketDepth <=
+                analysis.contextAt(pair.open + 1).bracketDepth);
+    if (isNeeded && !isAdded) return null;
 
     final length = pair?.closing.length ?? 1;
     var from = caret;
@@ -300,14 +304,26 @@ class PythonInputEngine {
     if (!')]}'.contains(closer) || !value.text.startsWith(closer, caret)) {
       return false;
     }
-    return _allClosedAfter(_analyze(value.text), caret);
+    return !_isUnclosed(_analyze(value.text), value.text, caret, closer);
   }
 
-  /// Whether the brackets that are open at [caret] are closed further on.
-  static bool _allClosedAfter(PythonIndentModel analysis, int caret) =>
-      analysis.lines
-          .skip(analysis.lineAtOffset(caret))
-          .any((line) => line.endState.bracketDepth == 0);
+  /// Whether one of the brackets that are open at [caret] is never closed and
+  /// needs a [closer].
+  static bool _isUnclosed(
+      PythonIndentModel analysis, String text, int caret, String closer) {
+    final brackets = analysis.contextAt(caret).brackets;
+    final row = analysis.lineAtOffset(caret);
+    var least =
+        _leastDepth(text, analysis, caret, analysis.lines[row].endOffset);
+    for (final line in analysis.lines.skip(row)) {
+      if (least == 0) break;
+      least = math.min(least, line.endState.bracketDepth);
+    }
+    return brackets
+        .substring(0, math.min(least, brackets.length))
+        .split('')
+        .any((opener) => _closing[opener] == closer);
+  }
 
   /// Three quotes at [caret] that close the string there are the closing ones of
   /// a pair, also when they were in the code already.
@@ -317,12 +333,17 @@ class PythonInputEngine {
     if (caret < 3 ||
         !text.startsWith(quotes, caret) ||
         _pairAt(caret, character) != null ||
-        !analysis.contextAt(caret + 2).inString ||
-        analysis.contextAt(caret + 3).inString) {
+        analysis.contextAt(caret).inComment ||
+        analysis.contextAt(caret + 3).stringDepth >=
+            analysis.contextAt(caret + 2).stringDepth) {
       return;
     }
-    final open = text.lastIndexOf(quotes, caret - 3);
-    if (open < 0 || analysis.contextAt(open).inString) return;
+    final depth = analysis.contextAt(caret).stringDepth;
+    var open = text.lastIndexOf(quotes, caret - 3);
+    while (open > 0 && analysis.contextAt(open).stringDepth >= depth) {
+      open = text.lastIndexOf(quotes, open - 1);
+    }
+    if (open < 0) return;
     _pairs.add(_InsertedPair(
         open: open, close: caret, opening: quotes, closing: quotes));
   }
@@ -330,7 +351,8 @@ class PythonInputEngine {
   /// Puts brackets or quotes around the selected text. It stays selected, so
   /// that typing on replaces it.
   TextEditingValue? _surround(
-      TextEditingValue value, String character, int start, int end) {
+      TextEditingValue value, String character, int start, int end,
+      {required bool isCurly}) {
     final closer = _closing[character];
     if (closer == null) return null;
     final TextSelection(start: from, end: to) = value.selection;
@@ -351,7 +373,12 @@ class PythonInputEngine {
       _pairs
         ..addAll(inside)
         ..add(_InsertedPair(
-            open: from, close: to + 1, opening: character, closing: closer));
+            open: from,
+            close: to + 1,
+            opening: character,
+            closing: closer,
+            isCurly: isCurly,
+            isText: _analyze(value.text).contextAt(from).isText));
     }
     return accepted;
   }
@@ -388,7 +415,8 @@ class PythonInputEngine {
       final matchingSmartClose = character == smartClosing;
       if ((!context.inString && !context.inComment) ||
           matchingSmartClose ||
-          (_pairAt(index, quote)?.isCurly ?? false)) {
+          (_pairAt(index, quote)?.isCurly ?? false) ||
+          _closesString(text, index, quote)) {
         text = text.replaceRange(index, index + 1, quote);
         var backslashes = 0;
         for (var previous = index - 1;
@@ -404,6 +432,16 @@ class PythonInputEngine {
       }
     }
     return newValue.copyWith(text: text);
+  }
+
+  /// Whether a [quote] at [index] is the missing one of the string there.
+  bool _closesString(String text, int index, String quote) {
+    final after = text.substring(index + 1, _lineEnd(text, index));
+    final analysis = _analyze('${text.substring(0, index)}$quote');
+    return after.trim().isEmpty &&
+        !analysis.contextAt(index).inComment &&
+        analysis.contextAt(index + 1).stringDepth <
+            analysis.contextAt(index).stringDepth;
   }
 
   TextEditingValue enter(TextEditingValue value,
@@ -619,8 +657,14 @@ class PythonInputEngine {
       edits
           .add(_Replacement(row.start, row.start + prefix.length, replacement));
     }
-    return _finish(value, _applyReplacements(value, edits), editableStart,
-        editableEnd ?? value.text.length);
+    final result = _finish(value, _applyReplacements(value, edits),
+        editableStart, editableEnd ?? value.text.length);
+    final start = _lineStart(result.text, result.selection.extentOffset);
+    if (_clause.hasMatch(result.text.substring(start))) {
+      // It stays where it was put.
+      _dedentedLines.add(start);
+    }
+    return result;
   }
 
   TextEditingValue paste(TextEditingValue value, String inserted,
@@ -869,6 +913,8 @@ class PythonInputEngine {
 int _indentStep(PythonIndentModel model) =>
     model.usesTabs ? 8 : model.effectiveIndentSize;
 
+final _clause = RegExp(r'^[ \t]*(?:else|elif|except|finally|case)\b');
+
 const _closing = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'"};
 
 bool _isEscaped(String text, int offset) {
@@ -1086,7 +1132,8 @@ class _InsertedPair {
       required this.close,
       required this.opening,
       required this.closing,
-      this.isCurly = false});
+      this.isCurly = false,
+      this.isText = false});
   final int open;
   final int close;
   final String opening;
@@ -1094,11 +1141,15 @@ class _InsertedPair {
 
   /// Whether the keyboard adds curly quotes, so that one closes this too.
   final bool isCurly;
+
+  /// Whether this was text of a string or comment from the start.
+  final bool isText;
   _InsertedPair copyWith({int? open, int? close, String? closing}) =>
       _InsertedPair(
           open: open ?? this.open,
           close: close ?? this.close,
           opening: opening,
           closing: closing ?? this.closing,
-          isCurly: isCurly);
+          isCurly: isCurly,
+          isText: isText);
 }
