@@ -29,6 +29,8 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'required_characters.dart';
+
 enum SearchAnchor {
   /// No `\G`: resolved by an ordinary forward search from the current
   /// position, same as any other pattern.
@@ -135,7 +137,7 @@ bool _hasTopLevelAlternation(String pattern) {
 /// A compiled pattern together with how to search it, per
 /// [analyzeSearchAnchor].
 class AnchoredPattern {
-  const AnchoredPattern(this.regex, this.anchor,
+  AnchoredPattern(this.regex, this.anchor,
       {this.regexAtAnchor, this.startsAtFinalArrow = false});
 
   final RegExp? regex;
@@ -147,6 +149,10 @@ class AnchoredPattern {
   /// Whether [regex] came without its [notBeforeFinalArrow], so that it may
   /// not match before the `=>` that ends the line, if there is one.
   final bool startsAtFinalArrow;
+
+  /// What a line needs to have for [regex] to match there.
+  late final CharacterSet required =
+      regex == null ? CharacterSet.empty : requiredCharacters(regex!);
 }
 
 /// How the TypeScript grammars say that a `=` isn't followed by an arrow at the

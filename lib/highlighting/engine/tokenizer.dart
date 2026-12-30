@@ -17,6 +17,7 @@ import 'backreferences.dart';
 import 'capture_offsets.dart';
 import 'compiled_grammar.dart';
 import 'grammar.dart';
+import 'required_characters.dart';
 import 'search_anchor.dart';
 
 /// A safety net against a pathological (or malformed) grammar whose rules
@@ -195,6 +196,8 @@ class _Scanner {
   /// with every pattern that isn't in it: quadratic in the line's length.
   final Map<RegExp, RegExpMatch?> _searches = Map.identity();
 
+  late final CharacterSet _characters = CharacterSet.of(text);
+
   /// Where the `=>` is that ends [text], or -1.
   late final int _finalArrow = () {
     final code = text.trimRight();
@@ -212,6 +215,7 @@ class _Scanner {
       final match = regexAtAnchor.matchAsPrefix(text, pos);
       if (match != null) return match as RegExpMatch;
     }
+    if (!_characters.containsAll(pattern.required)) return null;
     final cached = _searches[regex];
     if (cached == null) {
       if (_searches.containsKey(regex)) return null;
