@@ -326,6 +326,24 @@ void main() {
     await _closeLarge(tester);
   });
 
+  testWidgets('a quick selection after Enter in a large file', (tester) async {
+    final source = _largeSource('f()');
+    final state = await _openLarge(tester, source);
+    state.inController.selection =
+        TextSelection.collapsed(offset: source.length - 1);
+    await tester.pump();
+    for (final key in ['\n', 'g', '(']) {
+      _nativeInsert(tester, state, key);
+    }
+    final at = state.inController.text.lastIndexOf('g');
+    state.inController.selection =
+        TextSelection(baseOffset: at, extentOffset: at + 1);
+    _nativeInsert(tester, state, 'h');
+    await _until(
+        tester, () => state.inController.text.endsWith('\nf(\n    h()\n)'));
+    await _closeLarge(tester);
+  });
+
   testWidgets('a quick backspace after a closing bracket in a large file',
       (tester) async {
     final state = await _openLarge(tester, _largeSource(''));

@@ -1395,7 +1395,10 @@ class PythonIndentModel {
         clauses.putIfAbsent('case', () => line.indentColumn);
       }
       for (final entry in compatible.entries) {
-        if (entry.value.contains(other.keyword)) {
+        if (entry.value.contains(other.keyword) &&
+            (entry.key != 'finally' ||
+                other.keyword != 'else' ||
+                _isElseOfTry(above))) {
           clauses.putIfAbsent(entry.key, () => other.column);
         }
       }
@@ -1459,6 +1462,18 @@ class PythonIndentModel {
             lines[scanned.logicalStart.clamp(0, row)].indentColumn,
         indentStops: line.stackColumns,
         clauseTargets: Map.unmodifiable(clauses));
+  }
+
+  /// Whether the `else` on [row] comes after an `except`, not after an `if` or a
+  /// loop.
+  bool _isElseOfTry(int row) {
+    final column = _raw[row].column;
+    for (var above = row - 1; above >= 0; above--) {
+      final other = _raw[above];
+      if (other.kind != PythonLineKind.code || other.column > column) continue;
+      return other.column == column && other.keyword == 'except';
+    }
+    return false;
   }
 }
 
