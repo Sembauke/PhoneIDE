@@ -1,7 +1,7 @@
 part of 'suggestions.dart';
 
 final _beforeClass = RegExp(r'\b(?:new|instanceof|extends)\s+$');
-final _pythonClass = RegExp(r'^\s*class\s|\bexcept\b|@$');
+final _pythonClass = RegExp(r'^\s*(?:class|except)\b|@$');
 final _objectChain = RegExp(r'(?:[\w$]+\??\.)+$');
 
 /// A function is given to one of these, and not called.
@@ -9,20 +9,26 @@ final _passesOn = RegExp(
     r'(?:\b(?:setTimeout|setInterval|map|filter|forEach|then|catch|finally'
     r'|sort|reduce|some|every|find|findIndex|requestAnimationFrame|useEffect)\('
     r'|\b(?:add|remove)EventListener\([^()]*,'
-    r'|\([^()]*\b(?:key|command|target|type|default_factory|callback|func'
-    r'|function|handler)\s*='
     r'|\bon(?:[A-Z]\w*|click|change|input|submit|load|focus|blur|scroll|resize'
     r'|error|message|key\w+|mouse\w+)\s*=\s*\{?'
     r'|\btypeof|\bexport(?:\s+default)?|\bexports\s*=)\s*$');
+final _pythonPassesOn = RegExp(r'(?:(?<![\w.])(?:map|filter|reduce)\('
+    r'|\.(?:after|bind|bind_all|submit|signal)\([^()]*,'
+    r'|\batexit\.register\('
+    r'|^\s*(?:del|global|nonlocal)\b[\w\s,]*'
+    r'|(?:[(,]\s*|^\s+)(?:key|command|target|type|default_factory|callback'
+    r'|func|function|handler|on_\w+)='
+    r'|\[.(?:command|callback).\]\s*=)\s*$');
 
 /// A class is only named after one of these.
 final _pythonType = RegExp(r'(?:->\s*'
-    r'|\bdef\s+\w+\s*\([^)]*:[\w\s\[\],|.]*'
+    r'|\bdef\s+\w+\s*\((?:[^()]|\([^()]*\))*:[\w\s\[\],|.]*'
     r'|^\s*(?!(?:else|try|finally)\b)[\w.]+\s*:[\w\s\[\],|.]*'
     r'|\bis\s+(?:not\s+)?'
-    r'|\btype\([^()]*\)\s*[=!]=\s*'
-    r'|\bis(?:instance|subclass)\([^()]*,\s*\(?[\w\s,.]*'
-    r'|\b(?:list|dict|set|tuple|type|[A-Z]\w*)\[[\w\s,|\[\].]*)$');
+    r'|(?:\btype\((?:[^()]|\([^()]*\))*\)|\.__class__)\s*[=!]=\s*'
+    r'|\btype\([^()]*\)\s*(?:not\s+)?in\s*[(\[{][\w\s,.]*'
+    r'|\bis(?:instance|subclass)\((?:[^()]|\([^()]*\))*,\s*\(?[\w\s,.]*'
+    r'|\b(?:list|dict|set|tuple|type|[A-Z]\w*[a-z]\w*)\[[\w\s,|\[\].]*)$');
 
 final _pythonDefinition = RegExp(r'^\s*(?:async\s+)?def\s+$');
 final _pythonProperty = RegExp(r'^\s*@(?:[\w.]*property|\w+\.setter)\b');
@@ -30,13 +36,20 @@ final _pythonSelf = RegExp(r'^\s*(?:self|cls)\s*,?');
 final _javaScriptDefinition = RegExp(r'\bfunction\*?\s+$');
 final _classDefinition =
     RegExp(r'^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+$');
+final _enumeration = RegExp(r'^\s*\([^)]*\b\w*(?:Enum|Flag)\b');
 final _parameterList = RegExp(r'^\s*\(([^)]*)');
 final _assigned = RegExp(r'^\s*(?::[^=]*)?=(?![=>])\s*(.*)$');
+final _namedAs = RegExp(r'^\s*(?:async\s+)?(?:with|except)\b.*\bas\s+$');
+final _unpacked = RegExp(r'^\s*(?:,\s*[\w.]+\s*)+=(?!=)');
+final _unpackedBefore = RegExp(r'^\s*(?:[\w.]+\s*,\s*)*(?:\w+\.)?$');
+final _pythonFunctionValue = RegExp(r'^lambda\b([^:]*):');
 final _functionValue = RegExp(
     r'^(?:async\s*)?(?:function\b[^(]*\(([^)]*)|\(([^()]*)\)\s*(?::[^=]*)?=>'
-    r'|([\w$]+)\s*=>|lambda\b([^:]*):)');
+    r'|([\w$]+)\s*=>)');
 final _loopStart = RegExp(r'\bfor\s*\(?\s*(?:const\s+|let\s+|var\s+)?'
     r'(?:\w+\s*,\s*)*$');
+final _functionHeader = RegExp(r'^\s*(?:async\s+)?def\b');
+final _classHeader = RegExp(r'^\s*(?:export\s+)?(?:default\s+)?class\b');
 final _inParameters = RegExp(r'\bdef\s+\w+\s*\([^)]*$');
 final _inCall = RegExp(r'\([^()]*$');
 final _imports = RegExp(r'^\s*import\s+([^#]+)');
@@ -46,7 +59,8 @@ final _importsFrom = RegExp(r'^\s*from\s+(\w+)\s+import\s+([^#]+)');
 /// if they can't be known.
 typedef _Use = ({_Kind kind, String? parameters});
 
-enum _Kind { unknown, called, value, function, type }
+/// A holder is a class of which only the members are used.
+enum _Kind { unknown, called, value, function, type, holder }
 
 /// Adds what always comes after a word: a dot, or brackets with the cursor in
 /// between. These take long to type on a phone.
@@ -68,6 +82,13 @@ extension _Punctuation on _Suggester {
   (String, int) _punctuationOf(String word, String rest,
       {required bool isPython, required bool isMember}) {
     final use = _useOf(word, isPython: isPython, isMember: isMember);
+    if (use.kind == _Kind.holder) {
+      return !_pythonType.hasMatch(rest) &&
+              !_pythonClass.hasMatch(rest) &&
+              !rest.endsWith(' in ')
+          ? ('.', 0)
+          : ('', 0);
+    }
     // `self` is always one of the parameters.
     final isValue = use.kind == _Kind.value && word != 'self';
     if (!isValue &&
@@ -92,7 +113,10 @@ extension _Punctuation on _Suggester {
   bool _needsDot(String word, String rest,
       {required bool isPython, required bool isMember}) {
     if (isMember) return !isPython && javaScriptMemberObjects.contains(word);
-    if (isPython) return word == 'self' || _isImportedModule(word);
+    if (isPython) {
+      return word == 'self' && !RegExp(r'\.__\w+__\($').hasMatch(rest) ||
+          _isImportedModule(word);
+    }
     return javaScriptObjects.contains(word) ||
         javaScriptClasses.contains(word) && !_beforeClass.hasMatch(rest);
   }
@@ -101,7 +125,8 @@ extension _Punctuation on _Suggester {
   bool _isCalled(String word, _Use use, String rest,
       {required bool isPython, required bool isMember}) {
     if (use.kind == _Kind.value ||
-        _passesOn.hasMatch(rest.replaceFirst(_objectChain, ''))) {
+        (isPython ? _pythonPassesOn : _passesOn)
+            .hasMatch(rest.replaceFirst(_objectChain, ''))) {
       return false;
     }
     if (isMember) {
@@ -127,7 +152,9 @@ extension _Punctuation on _Suggester {
       return rest.trimRight().endsWith('raise') &&
           word != 'NotImplementedError';
     }
-    if (use.kind == _Kind.type || pythonTypes.contains(word)) {
+    if (use.kind == _Kind.type ||
+        pythonTypes.contains(word) ||
+        RegExp(r'^[A-Z]\w*[a-z]').hasMatch(word) && use.kind == _Kind.called) {
       return !_pythonType.hasMatch(rest);
     }
     return pythonFunctions.contains(word) ||
@@ -156,6 +183,9 @@ extension _Punctuation on _Suggester {
     final name =
         RegExp('(?<![\\w\$])${RegExp.escape(word)}(?![\\w\$])', unicode: true);
     _Use result = (kind: _Kind.unknown, parameters: null);
+    var definition = -1;
+    var isUsedWithDot = false, isUsedCalled = false;
+    final values = <int>[];
     for (var row = 0; row < lines.length; row++) {
       final text = lines[row];
       if (!text.contains(word)) continue;
@@ -171,17 +201,97 @@ extension _Punctuation on _Suggester {
             text.substring(match.end, math.min(text.length, match.end + 300));
         final use = _useAt(row, before, after, scopes,
             isPython: isPython, isMember: isMember);
-        if (use.kind.index > result.kind.index) result = use;
+        if (use.kind == _Kind.value) values.add(row);
+        isUsedCalled |= use.kind == _Kind.called;
+        isUsedWithDot |= after.startsWith('.');
+        if (use.kind.index > result.kind.index) {
+          result = use;
+          definition = row;
+        }
       }
     }
+    // A variable of the same name hides the function where it can be used.
+    if (result.kind.index > _Kind.value.index &&
+        _isHidden(definition, values, isPython: isPython, isMember: isMember)) {
+      return (kind: _Kind.value, parameters: null);
+    }
+    if (isPython &&
+        result.kind == _Kind.type &&
+        !isUsedCalled &&
+        (_isHolder(definition) ||
+            isUsedWithDot && _headersOf(line, null).contains(definition))) {
+      return (kind: _Kind.holder, parameters: null);
+    }
     return result;
+  }
+
+  bool _isHidden(int definition, List<int> values,
+      {required bool isPython, required bool isMember}) {
+    if (values.isEmpty) return false;
+    final RegExp? header;
+    if (isMember) {
+      final object = _memberOf.firstMatch(lines[line]
+          .substring(0, column)
+          .replaceFirst(RegExp(r'[\w$]*$'), ''));
+      if (object?[1] != 'self' && object?[1] != 'this') return false;
+      header = _classHeader;
+    } else {
+      header = isPython ? _functionHeader : null;
+    }
+    final around = _headersOf(line, header).toList();
+    for (final row in values.reversed) {
+      if (row > line && !isMember) continue;
+      // A parameter, or the variable of a loop.
+      if (around.contains(row)) return true;
+      final own = _headersOf(row, header).firstOrNull;
+      if (own != null
+          ? around.contains(own) && own != definition ||
+              own == definition && around.contains(definition)
+          : around.isEmpty && row > definition) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The rows with a [header] that the code on [row] is inside of, the closest
+  /// one first.
+  Iterable<int> _headersOf(int row, RegExp? header) sync* {
+    var column = _indentation(row);
+    if (row == line) column = math.min(column, this.column);
+    for (var above = row - 1; above >= 0 && column > 0; above--) {
+      if (lines[above].trim().isEmpty) continue;
+      final indentation = _indentation(above);
+      if (indentation >= column) continue;
+      column = indentation;
+      if (header == null || header.hasMatch(lines[above])) yield above;
+    }
+  }
+
+  int _indentation(int row) => lines[row].length - lines[row].trimLeft().length;
+
+  /// Whether the class on [row] is an enumeration, or starts with a constant.
+  bool _isHolder(int row) =>
+      _enumeration
+          .hasMatch(lines[row].replaceFirst(RegExp(r'^\s*class\s+\w+'), '')) ||
+      row + 1 < lines.length &&
+          RegExp(r'^\s+[A-Z][A-Z\d_]+\s*=').hasMatch(lines[row + 1]);
+
+  /// The parameters that start in [after], also on the rows after [row].
+  String? _parametersOf(int row, String after) {
+    if (!after.trimLeft().startsWith('(')) return null;
+    for (var next = row + 1;
+        !after.contains(')') && next < math.min(lines.length, row + 20);
+        next++) {
+      after += '\n${lines[next]}';
+    }
+    return _parameterList.firstMatch(after)?[1];
   }
 
   _Use _useAt(int row, String before, String after, List<String> scopes,
       {required bool isPython, required bool isMember}) {
     const nothing = (kind: _Kind.unknown, parameters: null);
     const value = (kind: _Kind.value, parameters: null);
-    final parameters = _parameterList.firstMatch(after)?[1];
     if (_classDefinition.hasMatch(before)) {
       return isMember
           ? nothing
@@ -191,11 +301,12 @@ extension _Punctuation on _Suggester {
             );
     }
     if (isPython && _pythonDefinition.hasMatch(before)) {
-      final decorator = row == 0 ? '' : lines[row - 1];
+      final parameters = _parametersOf(row, after);
+      final decorators = _decoratorsOf(row);
       final isMethod = _pythonSelf.hasMatch(parameters ?? '') ||
-          decorator.trim() == '@staticmethod';
+          decorators.any((line) => line.trim() == '@staticmethod');
       if (isMethod != isMember) return nothing;
-      return _pythonProperty.hasMatch(decorator)
+      return decorators.any(_pythonProperty.hasMatch)
           ? value
           : (
               kind: _Kind.function,
@@ -206,12 +317,12 @@ extension _Punctuation on _Suggester {
       if (!isMember) return nothing;
       return RegExp(r'\b(?:get|set)\s+$').hasMatch(before)
           ? value
-          : (kind: _Kind.function, parameters: parameters);
+          : (kind: _Kind.function, parameters: _parametersOf(row, after));
     }
     if (!isPython && _javaScriptDefinition.hasMatch(before)) {
       return isMember
           ? nothing
-          : (kind: _Kind.function, parameters: parameters);
+          : (kind: _Kind.function, parameters: _parametersOf(row, after));
     }
 
     final isKey = after.trimLeft().startsWith(':') &&
@@ -219,7 +330,24 @@ extension _Punctuation on _Suggester {
             ? before.trim().isEmpty
             : RegExp(r'(?:^|[{,])\s*$').hasMatch(before));
     final isAfterDot = before.endsWith('.') && !before.endsWith('...');
+    if (isPython &&
+        isMember &&
+        !isAfterDot &&
+        before.isNotEmpty &&
+        before.trim().isEmpty &&
+        RegExp(r'^\s*[:=]').hasMatch(after)) {
+      // A value of the class itself.
+      final header = _headersOf(row, null).firstOrNull;
+      if (header != null && _classHeader.hasMatch(lines[header])) return value;
+    }
     if ((isAfterDot || isKey) != isMember) return nothing;
+    if (isPython &&
+        (_unpacked.hasMatch(after) && _unpackedBefore.hasMatch(before) ||
+            !isMember &&
+                (after.trimLeft().startsWith(':=') ||
+                    _namedAs.hasMatch(before)))) {
+      return value;
+    }
     if (!isMember &&
         (_hasScope(scopes, 'variable.parameter') ||
             _loopStart.hasMatch(before) ||
@@ -231,13 +359,15 @@ extension _Punctuation on _Suggester {
       final assigned = _assigned.firstMatch(after)?[1] ??
           (isKey ? after.trimLeft().substring(1).trimLeft() : null);
       if (assigned != null) {
-        final function = _functionValue.firstMatch(assigned);
+        final function = (isPython ? _pythonFunctionValue : _functionValue)
+            .firstMatch(assigned);
         return function == null
             ? value
             : (
                 kind: _Kind.function,
-                parameters:
-                    function[1] ?? function[2] ?? function[3] ?? function[4]
+                parameters: isPython
+                    ? function[1]
+                    : function[1] ?? function[2] ?? function[3]
               );
       }
     }
@@ -248,17 +378,30 @@ extension _Punctuation on _Suggester {
 
   /// What a new one of the class on [row] needs, or null if it can't be known.
   String? _constructorParameters(int row, String after, bool isPython) {
+    // A data class has its values as parameters.
+    if (isPython && _decoratorsOf(row).isNotEmpty) return null;
     final constructor = RegExp(isPython
-        ? r'^\s+def\s+__init__\s*\(([^)]*)'
-        : r'^\s*constructor\s*\(([^)]*)');
-    final end = RegExp(isPython ? r'^\S' : r'^\}');
+        ? r'^\s+def\s+__init__\s*(?=\()'
+        : r'^\s*constructor\s*(?=\()');
+    final end = RegExp(isPython ? r'^[^\s)#]' : r'^\}');
     for (var i = row + 1; i < lines.length && !end.hasMatch(lines[i]); i++) {
       final found = constructor.firstMatch(lines[i]);
-      if (found != null) return found[1]!.replaceFirst(_pythonSelf, '');
+      if (found != null) {
+        final parameters = _parametersOf(i, lines[i].substring(found.end));
+        return parameters?.replaceFirst(_pythonSelf, '');
+      }
     }
     final hasParent = isPython
         ? RegExp(r'^\s*\(\s*\w').hasMatch(after)
         : after.contains(RegExp(r'\bextends\b'));
     return hasParent ? null : '';
+  }
+
+  Iterable<String> _decoratorsOf(int row) sync* {
+    for (var above = row - 1;
+        above >= 0 && lines[above].trimLeft().startsWith('@');
+        above--) {
+      yield lines[above];
+    }
   }
 }

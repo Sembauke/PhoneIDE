@@ -359,4 +359,43 @@ void main() {
     // It takes some milliseconds. Looking up every name took over a second.
     expect(clock.elapsedMilliseconds, lessThan(1000));
   });
+
+  // A variable hides the function with its name.
+  check('python', {
+    'def average(nums):\n    average = sum(nums)\n    return aver|': 'age',
+    'def name():\n    pass\ndef greet(name):\n    print(na|)': 'me',
+    'def letter(x):\n    pass\nfor letter in "abc":\n    print(lett|)': 'er',
+    'class A:\n    def total(self):\n        pass\n'
+        'class B:\n    def b(self):\n        self.total = 1\n'
+        '        print(self.tot|)': 'al',
+    // Not outside of that function.
+    'def total(a):\n    total = 1\n    return total\nprint(tot|)': 'al(^)',
+  });
+
+  // A variable hides the function with its name.
+  check('javascript', {
+    'function total(a) {\n  let total = 0;\n  return tot|\n}': 'al',
+    'function total(a) {\n  return 1;\n}\ntot|': 'al(^)',
+  });
+
+  // A function that is passed on.
+  check('python', {
+    'def say_hi(a):\n    pass\nx = sorted(d.items(), key=say|)': '_hi',
+    'def say_hi(a):\n    pass\nb = Button(\n    root,\n    command=say|\n)':
+        '_hi',
+    'def say_hi(a):\n    pass\nroot.after(1000, say|)': '_hi',
+    'def say_hi(a):\n    pass\nx = say|': '_hi(^)',
+    'print("All except", str|)': '(^)',
+  });
+
+  // Classes.
+  check('python', {
+    'from enum import Enum\nclass Color(Enum):\n    RED = 1\nc = Col|': 'or.',
+    'class Config:\n    SIZE = 1\nprint(Conf|)': 'ig.',
+    '@dataclass\nclass Point:\n    x: int\np = Poi|': 'nt(^)',
+    'class Board:\n    def __init__(\n        self,\n        width,\n    ):\n'
+        '        pass\nb = Boa|': 'rd(^)',
+    'class Book:\n    title = "x"\nbook = Book()\nprint(book.ti|)': 'tle',
+    'if type(x) in (int, flo|)': 'at',
+  });
 }
