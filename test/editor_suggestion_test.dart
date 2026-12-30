@@ -758,9 +758,22 @@ void main() {
       final state = await open(tester, language, '');
       await type(tester, state, typed);
       await tester.pump(const Duration(seconds: 1));
+      final saved = <String>[];
+      tester
+          .widget<Editor>(find.byType(Editor))
+          .onTextChange
+          .stream
+          .listen(saved.add);
+      final controller = state.inController;
       await tester.tap(button);
       await tester.pumpAndSettle();
-      final controller = state.inController;
+      expect(saved, ['$word()']);
+      await tester.pump(const Duration(seconds: 1));
+      state.undo();
+      await tester.pumpAndSettle();
+      expect(controller.text, typed);
+      state.redo();
+      await tester.pumpAndSettle();
       expect(controller.text, '$word()');
       expect(controller.selection.extentOffset, word.length + 1);
 

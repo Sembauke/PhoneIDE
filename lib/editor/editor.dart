@@ -214,10 +214,17 @@ class EditorState extends State<Editor> {
         editableEnd: end));
   }
 
-  void insertText(String text) {
+  void insertText(String text) => _insertText(text);
+
+  /// With [completes], a bracket at the end of [text] brings a closing one.
+  void _insertText(String text, {bool completes = false}) {
     if (!_isPython || !widget.options.isEditable) return;
     if (_deferPythonInput) {
-      _deferPythonCommand(_DeferredPythonOperation.input, inserted: text);
+      _deferPythonCommand(
+          completes
+              ? _DeferredPythonOperation.complete
+              : _DeferredPythonOperation.input,
+          inserted: text);
       return;
     }
     _applyPythonCommand((value, start, end) {
@@ -228,7 +235,10 @@ class EditorState extends State<Editor> {
               TextSelection.collapsed(offset: selection.start + text.length),
           composing: TextRange.empty);
       return _pythonInput.formatEditUpdate(value, next,
-          model: _inputPythonModel, editableStart: start, editableEnd: end);
+          model: _inputPythonModel,
+          editableStart: start,
+          editableEnd: end,
+          completes: completes);
     });
   }
 

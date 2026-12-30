@@ -48,7 +48,7 @@ void main() {
     'const userName = 1;\nconst us|': '',
     'const userName = 1;\nus| = 2;': '',
     'const userName = 1;\nus|er': '',
-    'for|': '',
+    'for|': ' (^)',
     'const userName = 1;\nuserNam|': '',
   });
   check('typescript', {'const userName = 1;\nus|': 'erName'});
@@ -134,7 +134,7 @@ void main() {
     'cons|': '',
     'conso|': 'le.',
     'console.log(1);\ncons|': '',
-    'document.querySelector|': '',
+    'document.querySelector|': '(^)',
     'fetch(url)\n  .th|': 'en(^)',
     'const a = nums\n  .fi|': 'lter(^)',
     'const num1 = 1, nu|': '',
@@ -169,7 +169,7 @@ void main() {
   });
   check('python', {
     'if no|': '',
-    'x = st|': '',
+    'x = st|': 'r(^)',
     'with open("f") as|': '',
     'import ra|': 'ndom',
     'import math, ra|': 'ndom',
@@ -210,7 +210,7 @@ void main() {
     'class A {\n  a() {}\n  sta|\n}': 'tic',
     'const total = 1;\nitems.forEach(function (item) { log(item, to|': 'tal',
     'const total = 1;\nconst t = `\${page} / \${to|}`;': 'tal',
-    'item.classList.add|': '',
+    'item.classList.add|': '(^)',
     'item.classList.to|': 'ggle(^)',
     'console.i|': 'nfo(^)',
     'const x = re|': '',
@@ -229,7 +229,7 @@ void main() {
     'import json\njson.lo|': 'ads(^)',
     'import time\ntime.s|': 'leep(^)',
     'class Dog:\n    def speak(self):\n        pass\n\nd = Dog()\nd.sp|':
-        'eak(^)',
+        'eak()',
   });
 
   // What always comes after a word is added to it.
@@ -247,7 +247,7 @@ void main() {
     'wh|': 'ile (^)',
     'const a = new Da|': 'te(^)',
     'const a = Obj|': 'ect.',
-    'class Animal {}\nconst a = new An|': 'imal(^)',
+    'class Animal {}\nconst a = new An|': 'imal()',
     // A function that is given to another one is not called.
     'function greet() {}\nsetTimeout(gr|': 'eet',
     'function greet() {}\nitem.addEventListener("click", gr|': 'eet',
@@ -260,7 +260,7 @@ void main() {
   check('python', {
     'def greet():\n    pass\ngr|': 'eet()',
     'def greet(name):\n    pass\ngr|': 'eet(^)',
-    'names = []\nprint(0, le|)': '',
+    'names = []\nprint(0, le|)': 'n(^)',
     'for i in ra|': 'nge(^)',
     'import random\nra|': 'ndom.',
     'random_number = 1\nrandom_|': 'number',
@@ -272,7 +272,7 @@ void main() {
     'try:\n    pass\nexcept Val|': 'ueError',
     'class Dog:\n    pass\ndog = Do|': '',
     'class Animal:\n    pass\nclass Dog(An|': 'imal',
-    'class Animal:\n    pass\ndog = An|': 'imal(^)',
+    'class Animal:\n    pass\ndog = An|': 'imal()',
   });
 
   test('a very long line does not slow it down', () {

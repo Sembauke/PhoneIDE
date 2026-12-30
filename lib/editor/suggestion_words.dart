@@ -25,7 +25,7 @@ const javaScriptMemberObjects = {'classList', 'style', 'navigator', 'history'};
 const javaScriptClasses = {'Object', 'Array', 'Promise', 'Date', 'Number'};
 
 /// Brackets come after these.
-const javaScriptBlocks = {'while', 'switch', 'catch'};
+const javaScriptBlocks = {'if', 'for', 'while', 'switch', 'catch'};
 const javaScriptFunctions = {
   'parseInt', 'parseFloat', 'isNaN', 'setTimeout', 'setInterval', //
   'clearTimeout', 'clearInterval', 'fetch', 'alert', 'prompt', 'confirm',

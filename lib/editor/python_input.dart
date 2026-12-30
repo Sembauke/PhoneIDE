@@ -45,6 +45,7 @@ class PythonInputEngine {
     PythonIndentModel? model,
     int editableStart = 0,
     int? editableEnd,
+    bool completes = false,
   }) {
     _prepare(oldValue);
     final end = editableEnd ?? oldValue.text.length;
@@ -106,6 +107,22 @@ class PythonInputEngine {
         return paste(oldValue, inserted,
             model: model, editableStart: editableStart, editableEnd: end);
       }
+    }
+
+    if (collapsed &&
+        selectionReplacement &&
+        inserted.length > 1 &&
+        completes &&
+        inserted.endsWith('(')) {
+      final bracket = caret + inserted.length - 1;
+      final result = _replace(oldValue, caret, caret, '$inserted)',
+          caret: bracket + 1);
+      final accepted = _finish(oldValue, result, editableStart, end);
+      if (accepted.text == result.text) {
+        _pairs.add(_InsertedPair(
+            open: bracket, close: bracket + 1, opening: '(', closing: ')'));
+      }
+      return accepted;
     }
 
     if (collapsed && selectionReplacement && inserted.length == 1) {

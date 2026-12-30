@@ -8,6 +8,8 @@ import '../highlighting/engine/language_registry.dart';
 import '../highlighting/engine/tokenizer.dart';
 import 'suggestion_words.dart';
 
+part 'suggestion_punctuation.dart';
+
 class Suggestion {
   const Suggestion(this.text, {int? caret, String? word})
       : caret = caret ?? text.length,
@@ -54,17 +56,6 @@ final _loopVariable = RegExp(
 final _typeArguments = RegExp(r'[\w$]<(?:[\w$\s,|<>\[\]]*[\s,|<\[])?$');
 final _pythonModule =
     RegExp(r'^\s*(?:import|from)\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*$');
-final _beforeClass = RegExp(r'\b(?:new|instanceof|extends)\s+$');
-final _beforeType = RegExp(r'(?:[:,\[|(]|->)\s*$');
-final _pythonClass = RegExp(r'^\s*class\s|\bexcept\b|@$');
-
-/// A function is given to one of these, and not called.
-final _handler = RegExp(r'on\w+\s*=\s*\{?\s*(?:[\w$]+\.)*$');
-final _callback = RegExp(
-    r'(?:\b(?:setTimeout|setInterval|map|filter|forEach|then|catch|finally'
-    r'|sort|reduce|some|every|find|findIndex|requestAnimationFrame|useEffect)'
-    r'\(|\bkey\s*=|\btypeof|\bexport(?:\s+default)?|\bexports\s*=)\s*$');
-final _importedModule = RegExp(r'^\s*import\s+(\w+)\s*(?:#.*)?$');
 final _pythonImport = RegExp(r'^\s*from\s+([\w.]+)\s+import\s');
 final _pythonPackage = RegExp(r'^\s*(?:import|from)\s+[\w.,\s]*\.$');
 final _method = RegExp(r'^\s+(?:async\s+)?def\s+$');
@@ -198,10 +189,9 @@ class _Suggester {
 
     final object = _memberOf.firstMatch(rest);
     if (object != null) {
-      final found = _suggestMember(typed, object[1], language);
-      return found == null
-          ? null
-          : _withPunctuation(found, rest, language, isMember: true);
+      return _withPunctuation(
+          _suggestMember(typed, object[1], language), rest, language,
+          isMember: true);
     }
 
     if (isTypeScript &&
@@ -225,92 +215,9 @@ class _Suggester {
         first: startsClass ? const ['super'] : const [],
         names: _namesIn(language)
             .where((name) => name != loopVariable && fits(name)),
-        words: words.where(fits).toList());
-    return found == null
-        ? null
-        : _withPunctuation(found, rest, language, isMember: false);
-  }
-
-  /// Adds what always comes after [found]: a dot, or brackets with the cursor
-  /// in between. These take long to type on a phone.
-  Suggestion _withPunctuation(Suggestion found, String rest, _Language language,
-      {required bool isMember}) {
-    final word = found.word;
-    final isPython = language == _Language.python;
-    if (_needsDot(word, rest, isPython, isMember)) {
-      return Suggestion('${found.text}.', word: word);
-    }
-    if (!isPython && !isMember && javaScriptBlocks.contains(word)) {
-      return Suggestion('${found.text} ()',
-          caret: found.text.length + 2, word: word);
-    }
-    if (isPython && word == 'super') {
-      return Suggestion('${found.text}().', word: word);
-    }
-    if (!_isCalled(word, rest, isPython, isMember)) return found;
-    final takesNothing = isMember
-        ? (isPython ? pythonWithoutValues : javaScriptWithoutValues)
-            .contains(word)
-        : lines.any(RegExp('(?:function|def)\\s+${RegExp.escape(word)}'
-                r'\s*\(\s*\)')
-            .hasMatch);
-    return Suggestion('${found.text}()',
-        caret: found.text.length + (takesNothing ? 2 : 1), word: word);
-  }
-
-  /// Whether [word] is of no use without one of its members.
-  bool _needsDot(String word, String rest, bool isPython, bool isMember) {
-    if (isMember) return !isPython && javaScriptMemberObjects.contains(word);
-    if (isPython) {
-      return word == 'self' ||
-          pythonMembers.containsKey(word) &&
-              lines.any((line) => _importedModule.firstMatch(line)?[1] == word);
-    }
-    return javaScriptObjects.contains(word) ||
-        javaScriptClasses.contains(word) && !_beforeClass.hasMatch(rest);
-  }
-
-  /// Whether brackets come after [word]. Without them a function is passed on.
-  bool _isCalled(String word, String rest, bool isPython, bool isMember) {
-    if (_handler.hasMatch(rest)) return false;
-    if (isMember) {
-      if ((isPython ? pythonProperties : javaScriptProperties).contains(word)) {
-        return false;
-      }
-      final members = isPython ? pythonMembers : javaScriptMembers;
-      final object = _memberOf.firstMatch(rest)?[1];
-      if (object == 'style') return word == 'setProperty';
-      return (members[object] ?? members['']!).contains(word) ||
-          _isFunction(word);
-    }
-    if (_callback.hasMatch(rest)) return false;
-    if (!isPython) {
-      if (_beforeClass.hasMatch(rest)) return rest.trimRight().endsWith('new');
-      return javaScriptFunctions.contains(word) ||
-          !javaScriptWords.contains(word) &&
-              !rest.trimRight().endsWith(',') &&
-              _isFunction(word);
-    }
-    if (word.endsWith('Error') || word == 'Exception') {
-      return rest.trimRight().endsWith('raise');
-    }
-    if (pythonTypes.contains(word)) return !_beforeType.hasMatch(rest);
-    return pythonFunctions.contains(word) ||
-        !pythonWords.contains(word) &&
-            !rest.trimRight().endsWith(',') &&
-            !_pythonClass.hasMatch(rest) &&
-            _isFunction(word);
-  }
-
-  bool _isFunction(String word) {
-    final name = RegExp.escape(word);
-    final isFunction = RegExp('(?<![\\w\$])$name\\('
-        '|function\\*?\\s+$name\\s*\\('
-        '|^\\s*class $name:'
-        '|(?<![\\w\$])$name\\s*=\\s*(?:async\\s*)?'
-        r'(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)');
-    return lines
-        .any((line) => line.contains(word) && isFunction.hasMatch(line));
+        words: words.where(fits).toList(),
+        orLess: true);
+    return _withPunctuation(found, rest, language, isMember: false);
   }
 
   Suggestion? _pickInClass(String typed) {
@@ -332,16 +239,18 @@ class _Suggester {
       return _pick(typed,
           names: _namesIn(language, members: true).followedBy(
               _namesIn(language).where((name) => !words.contains(name))),
-          shortest: 1);
+          shortest: 1,
+          orLess: true);
     }
     // What isn't known of a known object is better left out than guessed.
     final known = members[object];
     return known != null
-        ? _pick(typed, words: known, shortest: 1)
+        ? _pick(typed, words: known, shortest: 1, orLess: true)
         : _pick(typed,
             names: _namesIn(language, members: true),
             words: members['']!,
-            shortest: 1);
+            shortest: 1,
+            orLess: true);
   }
 
   Suggestion? _suggestAttribute() {
@@ -607,18 +516,22 @@ _TagPart? _partOf(List<String> scopes) {
 ///
 /// All words are in the order of how much they are used. When the first that
 /// fits is complete, or only misses its last letter, then that is probably what
-/// is being typed, and not a longer one that starts the same.
+/// is being typed, and not a longer one that starts the same. It is only
+/// returned with [orLess], for a caller that has more to add.
 Suggestion? _pick(String? typed,
     {List<String> first = const [],
     Iterable<String> names = const [],
     List<String> words = const [],
     int shortest = 2,
+    bool orLess = false,
     String after = ''}) {
   if (typed == null || typed.length < shortest) return null;
-  if (first.contains(typed) || words.contains(typed)) return null;
+  if (first.contains(typed) || words.contains(typed)) {
+    return orLess ? Suggestion('', word: typed) : null;
+  }
   bool fits(String word) => word.startsWith(typed);
   bool isAlmost(String word) => word.length < typed.length + _least;
-  Suggestion? found(String word) => isAlmost(word)
+  Suggestion? found(String word) => isAlmost(word) && !orLess
       ? null
       : Suggestion(word.substring(typed.length) + after, word: word);
 
