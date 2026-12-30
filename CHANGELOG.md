@@ -1,3 +1,13 @@
+### 4.1.1
+
+#### Fixed
+
+- Keep `else`, `elif`, `except`, `finally` and `case` in line with the block they are typed next to. They moved to an outer block, which changed what the program does.
+- Line up the rows of a Python list, dictionary or call over several lines, instead of indenting each one further.
+- Go past an added closing bracket that is on the next line, and past one that was added before an undo or redo, instead of doubling it.
+- Keep the closing quotes when an escaped quote, or a quote in a triple-quoted string, is typed before them.
+- Don't add a closing bracket when an opening one is typed right before other code, and put brackets or quotes around selected Python code.
+
 ### 4.1.0
 
 #### Added and fixed

@@ -299,7 +299,7 @@ _DeferredPythonResult? _formatPythonInputBatch(_DeferredPythonBatch job) {
       offers.add((before, result, edit.reindent));
     }
     if (restoring) {
-      engine.reset();
+      engine.restore(before, result);
     } else {
       history.record(before, result, edit);
     }

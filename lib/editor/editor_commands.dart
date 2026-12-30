@@ -403,7 +403,11 @@ extension _PythonCommands on EditorState {
     _performingHistory = true;
     controller.value = history.removeLast();
     _performingHistory = false;
-    _pythonInput.reset();
+    final start = _regionOffset(_activePosition);
+    final prefix = _analysisText.substring(0, start);
+    final suffix = _analysisText.substring(start + controller.text.length);
+    _pythonInput.restore(_fullValue(previousValue, prefix, suffix),
+        _fullValue(controller.value, prefix, suffix));
     if (pending != null && !pending.cancelled) {
       _queuePythonInput(
           _activePosition,

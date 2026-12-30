@@ -1385,7 +1385,7 @@ class PythonIndentModel {
     final blockIds = line.blockIds;
     for (final block in blocks.reversed) {
       if (block.headerStartLine >= row ||
-          block.guideColumn >= line.indentColumn) {
+          block.guideColumn > line.indentColumn) {
         continue;
       }
       if (block.endLine < row - 1 && !blockIds.contains(block.id)) {
