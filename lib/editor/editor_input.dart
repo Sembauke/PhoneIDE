@@ -1,5 +1,9 @@
 part of 'editor.dart';
 
+final _stringOrComment = RegExp(r'(?<!:)//.*|/\*[\s\S]*?\*/'
+    r'|"(?:[^"\\\n]|\\.)*"'
+    r"|'(?:[^'\\\n]|\\.)*'");
+
 class _EditorIndentFormatter extends TextInputFormatter {
   const _EditorIndentFormatter(
       {required this.language,
@@ -76,10 +80,7 @@ class _EditorIndentFormatter extends TextInputFormatter {
       return null;
     }
     if (newValue.text == text.replaceRange(caret, caret, ')')) {
-      final start = caret == 0 ? 0 : text.lastIndexOf('\n', caret - 1) + 1;
-      final end = text.indexOf('\n', caret);
-      final line = text.substring(start, end < 0 ? text.length : end);
-      return '('.allMatches(line).length > ')'.allMatches(line).length
+      return _missesClosingBracket(text, caret)
           ? null
           : oldValue.copyWith(
               selection: TextSelection.collapsed(offset: caret + 1),
@@ -92,6 +93,33 @@ class _EditorIndentFormatter extends TextInputFormatter {
           text: text.replaceRange(caret - 1, caret + 1, ''));
     }
     return null;
+  }
+
+  /// Whether more brackets are open before [caret] than are closed after it.
+  /// The ones in strings and comments don't count.
+  static bool _missesClosingBracket(String text, int caret) {
+    final code = text.replaceAllMapped(
+        _stringOrComment, (match) => ' ' * match[0]!.length);
+    if (code[caret] != ')') return true;
+    var open = 0;
+    // Not before the statement: a bracket that is missing in earlier code
+    // doesn't matter here.
+    var closed = 0;
+    for (var i = caret - 1; i >= 0 && (code[i] != '\n' || closed > 0); i--) {
+      if (')]}'.contains(code[i])) closed++;
+      if ('([{'.contains(code[i])) {
+        if (closed > 0) {
+          closed--;
+        } else if (code[i] == '(') {
+          open++;
+        }
+      }
+    }
+    for (var i = caret; i < code.length && open > 0; i++) {
+      if (code[i] == '(') open++;
+      if (code[i] == ')') open--;
+    }
+    return open > 0;
   }
 
   TextEditingValue? _backspaceIndentation(

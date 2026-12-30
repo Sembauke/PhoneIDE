@@ -65,6 +65,26 @@ void main() {
     await _closeLarge(tester);
   });
 
+  testWidgets('an added bracket is still known after undo and redo',
+      (tester) async {
+    final source = _largeSource('result = ');
+    final state = await _openLarge(tester, source);
+    _nativeInsert(tester, state, '(');
+    await _until(tester, () => state.inController.text == '$source()');
+    _nativeInsert(tester, state, 'a');
+    await _until(tester, () => state.inController.text == '$source(a)');
+    state.undo();
+    state.redo();
+    await _until(tester, () => state.inController.text == '$source(a)');
+    _nativeInsert(tester, state, ')');
+    await _until(
+        tester,
+        () =>
+            state.inController.text == '$source(a)' &&
+            state.inController.selection.extentOffset == source.length + 3);
+    await _closeLarge(tester);
+  });
+
   testWidgets(
       'a second edit during large invalidation stays off the UI scanner',
       (tester) async {

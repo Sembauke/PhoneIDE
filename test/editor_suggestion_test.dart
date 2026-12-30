@@ -791,14 +791,34 @@ void main() {
     });
   }
 
-  testWidgets('a bracket that is needed can be typed', (tester) async {
-    final state = await open(tester, 'javascript', 'log(add(1)');
-    await typeAt(tester, state, 'log(add(1|)');
-    tester.testTextInput.updateEditingValue(const TextEditingValue(
-        text: 'log(add(1))', selection: TextSelection.collapsed(offset: 10)));
-    await tester.pumpAndSettle();
-    expect(state.inController.text, 'log(add(1))');
-  });
+  for (final (code, wanted) in [
+    ('log(add(1|)', 'log(add(1)|)'),
+    ('log(add(1|))', 'log(add(1)|)'),
+    // Over several lines.
+    ('foo(bar(() => {\n  a();\n}|);', 'foo(bar(() => {\n  a();\n})|);'),
+    ('foo(bar(() => {\n  a();\n}|));', 'foo(bar(() => {\n  a();\n})|);'),
+    // The bracket in the comment is not one of the code.
+    ('foo(bar(a|) // :)', 'foo(bar(a)|) // :)'),
+    // Neither is one that is missing in other code.
+    ('foo(\nlog(1|)', 'foo(\nlog(1)|'),
+  ]) {
+    testWidgets('typing a closing bracket: $code', (tester) async {
+      final text = code.replaceFirst('|', '');
+      final caret = code.indexOf('|');
+      final state = await open(tester, 'javascript', text);
+      await typeAt(tester, state, code);
+      tester.testTextInput.updateEditingValue(TextEditingValue(
+          text: text.replaceRange(caret, caret, ')'),
+          selection: TextSelection.collapsed(offset: caret + 1)));
+      await tester.pumpAndSettle();
+      final TextEditingValue(text: result, :selection) =
+          state.inController.value;
+      expect(
+          result.replaceRange(
+              selection.extentOffset, selection.extentOffset, '|'),
+          wanted);
+    });
+  }
 
   testWidgets('removing a bracket removes an empty pair', (tester) async {
     final state = await open(tester, 'javascript', 'log()');

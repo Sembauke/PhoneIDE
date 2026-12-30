@@ -275,6 +275,78 @@ void main() {
     'class Animal:\n    pass\ndog = An|': 'imal()',
   });
 
+  // What a name is decides whether brackets come after it.
+  // An attribute that is named like a method of a built-in type.
+  check('python', {
+    'class Book:\n    def __init__(self, title):\n        self.ti|': 'tle',
+    'class Book:\n    def __init__(self, title):\n        self.title = title\nbook = Book("a")\nprint(book.ti|)':
+        'tle',
+    'class Cart:\n    def __init__(self):\n        self.items = []\n    def add(self, item):\n        self.it|':
+        'ems',
+    'class C:\n    def __init__(self):\n        self.count = 0\n    def up(self):\n        self.co|':
+        'unt',
+  });
+  // A variable that is named like a method that was called.
+  check('python', {
+    'import random\nchoice = random.choice(["a", "b"])\nif cho|': 'ice',
+    'text = "a"\ncount = text.count("a")\nprint(cou|)': 'nt',
+    'names = []\nindex = names.index("a")\nprint(names[ind|])': 'ex',
+    'area = shape.area()\nprint(ar|)': 'ea',
+  });
+  // A variable whose name is in a text or comment with a bracket.
+  check('python', {
+    'item = input("Enter item(s): ")\nprint(it|)': 'em',
+    '# names(x)\nnames = []\nfor n in na|': 'mes',
+  });
+  // A variable that is named like a built-in function.
+  check('python', {
+    'list = [1, 2]\nfor x in li|': 'st',
+    'input = input("a")\nif inp|': 'ut',
+  });
+  // A function that is passed on.
+  check('python', {
+    'def say_hi():\n    print("hi")\nb = Button(root, command=say|)': '_hi',
+    'def work():\n    pass\nt = Thread(target=wo|)': 'rk',
+    'counts = {}\nbest = max(counts, key=counts.g|)': 'et',
+    'x = sorted(names, key=str.lo|)': 'wer',
+    'x = list(map(str.st|))': 'rip',
+    'd = field(default_factory=li|)': 'st',
+    'p.add_argument("--n", type=flo|)': 'at',
+  });
+  // A property.
+  check('python', {
+    'class C:\n    @property\n    def area(self):\n        return 1\nc = C()\nprint(c.ar|)':
+        'ea',
+  });
+  // A class that is used as a type.
+  check('python', {
+    'class Animal:\n    pass\ndef feed(a: Ani|': 'mal',
+    'class Animal:\n    pass\ndef make() -> Ani|': 'mal',
+    'class Animal:\n    pass\na: list[Ani|': 'mal',
+    'class Animal:\n    pass\nisinstance(x, (Ani|))': 'mal',
+    'if type(x) == flo|': 'at',
+    'class Animal:\n    pass\nif type(x) is Ani|': 'mal',
+  });
+  // Missing brackets.
+  check('python', {
+    'age = input()\nprint(flo|)': 'at(^)',
+    'x = {"a": li|}': 'st(^)',
+    'def get_area(r):\n    return r\nprint("Area:", get|)': '_area(^)',
+    'from random import randint\nx = rand|': 'int(^)',
+    'from math import sqrt\nx = sq|': 'rt(^)',
+    'double = lambda x: x * 2\ny = dou|': 'ble(^)',
+  });
+  // Missing dot.
+  check('python', {
+    'import random, math\nx = rand|': 'om.',
+    'import datetime\nx = dat|': 'etime.',
+  });
+  // Nothing goes in the brackets.
+  check('python', {
+    'class Dog:\n    def bark(self):\n        pass\nd = Dog()\nd.ba|': 'rk()',
+    'class Doggy:\n    pass\nd = Dog|': 'gy()',
+  });
+
   test('a very long line does not slow it down', () {
     final code = '${'a(b,c);' * 12000}\nzq';
     final result = TextMateHighlighterRegistry.instance

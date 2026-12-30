@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'python_indentation.dart';
 
+const _mostEarlierPairs = 200;
+
 /// Python editing operations expressed as single full-document transactions.
 ///
 /// The host owns its undo history and maps any bounded text fields to these
@@ -16,6 +18,10 @@ class PythonInputEngine {
   PythonIndentOptions options;
   final _pairs = <_InsertedPair>[];
   final _dedentedLines = <int>{};
+
+  /// The pairs of earlier texts, for undo and redo. A hash is enough to find
+  /// them, as pairs that don't fit the text are left out.
+  final _earlierPairs = <int, List<_InsertedPair>>{};
   String? _lastText;
 
   /// Copies the small editing state for formatting in a background isolate.
@@ -30,13 +36,42 @@ class PythonInputEngine {
     _dedentedLines
       ..clear()
       ..addAll(other._dedentedLines);
+    _earlierPairs
+      ..clear()
+      ..addAll(other._earlierPairs);
     _lastText = other._lastText;
   }
 
   void reset() {
+    _clear();
+    _earlierPairs.clear();
+  }
+
+  void _clear() {
     _pairs.clear();
     _dedentedLines.clear();
     _lastText = null;
+  }
+
+  /// Follows an undo or redo, after which an added closing character still has
+  /// to be known as one.
+  void restore(TextEditingValue oldValue, TextEditingValue newValue) {
+    _prepare(oldValue);
+    if (oldValue.text == newValue.text) return;
+    final earlier = _earlierPairs[newValue.text.hashCode];
+    if (earlier == null) {
+      _finish(oldValue, newValue, 0, oldValue.text.length);
+    } else {
+      _pairs
+        ..clear()
+        ..addAll(earlier);
+    }
+    _pairs.removeWhere((pair) =>
+        pair.close < pair.open + pair.opening.length ||
+        !newValue.text.startsWith(pair.opening, pair.open) ||
+        !newValue.text.startsWith(pair.closing, pair.close));
+    _dedentedLines.clear();
+    _lastText = newValue.text;
   }
 
   TextEditingValue formatEditUpdate(
@@ -115,8 +150,8 @@ class PythonInputEngine {
         completes &&
         inserted.endsWith('(')) {
       final bracket = caret + inserted.length - 1;
-      final result = _replace(oldValue, caret, caret, '$inserted)',
-          caret: bracket + 1);
+      final result =
+          _replace(oldValue, caret, caret, '$inserted)', caret: bracket + 1);
       final accepted = _finish(oldValue, result, editableStart, end);
       if (accepted.text == result.text) {
         _pairs.add(_InsertedPair(
@@ -125,33 +160,29 @@ class PythonInputEngine {
       return accepted;
     }
 
+    if (!collapsed && selectionReplacement && inserted.length == 1) {
+      final surrounded =
+          _surround(oldValue, inserted, editableStart, end, model: model);
+      if (surrounded != null) return surrounded;
+    }
+
     if (collapsed && selectionReplacement && inserted.length == 1) {
       final character = inserted;
-      final pair = _pairAt(caret, character);
-      if (pair != null) {
-        _pairs.remove(pair);
-        if (pair.closing.length > 1) {
-          _pairs.add(pair.copyWith(
-              close: pair.close + 1, closing: pair.closing.substring(1)));
-        }
-        return _finish(
-            oldValue,
-            oldValue.copyWith(
-                selection: TextSelection.collapsed(offset: caret + 1),
-                composing: TextRange.empty),
-            editableStart,
-            end);
-      }
+      final closed = _typeClosing(oldValue, character, editableStart, end);
+      if (closed != null) return closed;
       // Ordinary letters do not need lexical state. In particular, typing
       // during a large background invalidation must not scan every line.
-      const closing = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'"};
-      final closer = closing[character];
+      final closer = _closing[character];
       if (closer != null) {
         final analysis = model ?? _analyze(oldValue.text);
         final context = analysis.contextAt(caret);
         if (!context.inString &&
             !context.inComment &&
-            _canPairAt(oldValue.text, caret, character)) {
+            _canPairAt(oldValue.text, caret, character) &&
+            // This opening one was missing.
+            !(context.bracketDepth == 0 &&
+                ')]}'.contains(closer) &&
+                oldValue.text.startsWith(closer, caret))) {
           final triple = (character == '"' || character == "'") &&
               caret >= 2 &&
               oldValue.text.substring(caret - 2, caret) == character * 2;
@@ -182,6 +213,83 @@ class PythonInputEngine {
       }
     }
     return _finish(oldValue, newValue, editableStart, end);
+  }
+
+  /// Goes past the closing [character] that was added, instead of doubling it.
+  TextEditingValue? _typeClosing(
+      TextEditingValue value, String character, int start, int end) {
+    final text = value.text;
+    final caret = value.selection.extentOffset;
+    var next = caret;
+    if (')]}'.contains(character)) {
+      // The added one may be on the next line, after an Enter.
+      while (next < text.length && ' \t\r\n'.contains(text[next])) {
+        next++;
+      }
+    }
+    final pair = _pairAt(next, character);
+    if (pair == null) return null;
+    final isQuote = pair.opening == pair.closing;
+    if (isQuote && _isEscaped(text, caret)) return null;
+
+    var from = caret;
+    if (pair.closing.length > 1) {
+      // Until there are three, these are quotes in the text.
+      from = caret - 2;
+      if (from < pair.open + pair.opening.length ||
+          text.substring(from, caret) != character * 2 ||
+          _isEscaped(text, from)) {
+        return null;
+      }
+    } else if (next > caret) {
+      final lineStart = _lineStart(text, caret);
+      if (text.substring(lineStart, caret).trim().isEmpty) {
+        from = lineStart;
+        next = _lineStart(text, next);
+      }
+    }
+    final closed = from == next
+        ? value.copyWith(
+            selection: TextSelection.collapsed(
+                offset: pair.close + pair.closing.length),
+            composing: TextRange.empty)
+        : _replace(value, from, next, '',
+            caret: from + pair.close + pair.closing.length - next);
+    final result = _finish(value, closed, start, end);
+    if (result.text == closed.text) {
+      final close = result.selection.extentOffset - pair.closing.length;
+      _pairs.removeWhere(
+          (other) => other.open == pair.open && other.close == close);
+    }
+    return result;
+  }
+
+  /// Puts brackets or quotes around the selected text. It stays selected, so
+  /// that typing on replaces it.
+  TextEditingValue? _surround(
+      TextEditingValue value, String character, int start, int end,
+      {PythonIndentModel? model}) {
+    final closer = _closing[character];
+    if (closer == null) return null;
+    final TextSelection(start: from, end: to) = value.selection;
+    final selected = value.text.substring(from, to);
+    if (closer == character) {
+      final context = (model ?? _analyze(value.text)).contextAt(from);
+      if (context.inString ||
+          context.inComment ||
+          selected.contains(RegExp('[\r\n$character]'))) {
+        return null;
+      }
+    }
+    final result = TextEditingValue(
+        text: value.text.replaceRange(from, to, '$character$selected$closer'),
+        selection: TextSelection(baseOffset: from + 1, extentOffset: to + 1));
+    final accepted = _finish(value, result, start, end);
+    if (accepted.text == result.text) {
+      _pairs.add(_InsertedPair(
+          open: from, close: to + 1, opening: character, closing: closer));
+    }
+    return accepted;
   }
 
   TextEditingValue _normalizeKeyboardPunctuation(
@@ -270,8 +378,16 @@ class PythonInputEngine {
     if (context.opensBlock && !context.inString) {
       indentation += analysis.indentUnit;
     } else if (!inLiteral) {
-      if (context.bracketDepth > 0 || context.explicitContinuation) {
+      final before = analysis.contextAt(lineStart);
+      final continues = lineStart > 0 &&
+          analysis
+              .contextAt(lineStart - _newlineBefore(base.text, lineStart))
+              .explicitContinuation;
+      if (context.bracketDepth > before.bracketDepth ||
+          context.explicitContinuation && !continues) {
         indentation += analysis.indentUnit;
+      } else if (context.bracketDepth > 0 || context.explicitContinuation) {
+        // The next one of several rows lines up with this one.
       } else if (context.terminalStatement) {
         indentation = _prefixAtColumn(prefix,
             math.max(0, pythonIndentColumns(prefix) - _indentStep(analysis)),
@@ -279,11 +395,11 @@ class PythonInputEngine {
       }
     }
 
-    const bracketPairs = {'(': ')', '[': ']', '{': '}'};
     final preceding = left.isEmpty ? '' : left[left.length - 1];
     if (!inLiteral &&
-        bracketPairs[preceding] != null &&
-        right.startsWith(bracketPairs[preceding]!)) {
+        '([{'.contains(preceding) &&
+        preceding.isNotEmpty &&
+        right.startsWith(_closing[preceding]!)) {
       final middle = '$newline${prefix + analysis.indentUnit}';
       return _replace(base, caret, caret, '$middle$newline$prefix',
           caret: caret + middle.length);
@@ -579,8 +695,16 @@ class PythonInputEngine {
       PythonIndentModel.analyze(text, options: options);
 
   void _prepare(TextEditingValue value) {
-    if (_lastText != null && _lastText != value.text) reset();
+    if (_lastText != null && _lastText != value.text) _clear();
     _lastText = value.text;
+    if (_pairs.isEmpty) return;
+    final key = value.text.hashCode;
+    _earlierPairs
+      ..remove(key)
+      ..[key] = [..._pairs];
+    if (_earlierPairs.length > _mostEarlierPairs) {
+      _earlierPairs.remove(_earlierPairs.keys.first);
+    }
   }
 
   TextEditingValue _finish(
@@ -598,7 +722,8 @@ class PythonInputEngine {
         !result.text.endsWith(suffix)) {
       return oldValue;
     }
-    final change = _TextChange.between(oldValue.text, result.text);
+    final change = _TextChange.between(oldValue.text, result.text,
+        caret: math.min(oldValue.selection.start, result.selection.start));
     final delta = result.text.length - oldValue.text.length;
     final updatedPairs = <_InsertedPair>[];
     for (final pair in _pairs) {
@@ -645,8 +770,22 @@ class PythonInputEngine {
 int _indentStep(PythonIndentModel model) =>
     model.usesTabs ? 8 : model.effectiveIndentSize;
 
+const _closing = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'"};
+
+bool _isEscaped(String text, int offset) {
+  var backslashes = 0;
+  while (backslashes < offset && text[offset - backslashes - 1] == r'\') {
+    backslashes++;
+  }
+  return backslashes.isOdd;
+}
+
 bool _canPairAt(String text, int caret, String opener) {
-  if (opener != "'" && opener != '"') return true;
+  if (opener != "'" && opener != '"') {
+    // A bracket before other code most likely goes around it.
+    return caret == text.length ||
+        RegExp(r'[\s)\]},:;.=#]').hasMatch(text[caret]);
+  }
   bool word(String character) =>
       RegExp(r'[\w\u0080-\uffff]').hasMatch(character);
   if (caret < text.length && word(text[caret])) return false;
@@ -804,9 +943,23 @@ class _Replacement {
 
 class _TextChange {
   const _TextChange(this.start, this.end, this.removed, this.inserted);
-  factory _TextChange.between(String oldText, String newText) {
+
+  /// Which one of several equal characters was changed can't be seen from the
+  /// texts, as in `))`. It is the one at the [caret].
+  factory _TextChange.between(String oldText, String newText, {int? caret}) {
+    if (caret != null && caret >= 0) {
+      final change = _TextChange._between(oldText, newText);
+      if (change.start <= caret) return change;
+      final atCaret = _TextChange._between(oldText, newText, latest: caret);
+      return atCaret.removed.length == change.removed.length ? atCaret : change;
+    }
+    return _TextChange._between(oldText, newText);
+  }
+
+  factory _TextChange._between(String oldText, String newText, {int? latest}) {
     var start = 0;
-    while (start < oldText.length &&
+    while ((latest == null || start < latest) &&
+        start < oldText.length &&
         start < newText.length &&
         oldText[start] == newText[start]) {
       start++;
