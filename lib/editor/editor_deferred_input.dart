@@ -149,7 +149,7 @@ class _DeferredPythonHistory {
 // A pending formatter may have inserted indentation or a paired delimiter.
 // Remap subsequent native edits through that correction, using the caret as an
 // anchor at insertion boundaries. If a moved selection points inside a rewritten
-// range with no unique correspondence, leave the user's raw edits untouched.
+// range that isn't in the corrected text, leave the user's raw edits untouched.
 class _DeferredOffsetMap {
   _DeferredOffsetMap(this.raw, this.formatted)
       : change = _pastedReplacement(
@@ -173,11 +173,22 @@ class _DeferredOffsetMap {
     // unchanged. Keep that correction when the live selection has not moved.
     if (raw.text == formatted.text) return value;
     final edit = change!;
-    if (value <= edit.start) return value;
+    if (value < edit.start || value == edit.start && edit.start == edit.end) {
+      return value;
+    }
     if (value >= edit.end) {
       return value + formatted.text.length - raw.text.length;
     }
-    return null;
+    // Text was only added in between, if everything else is still there.
+    int? mapped;
+    var next = edit.start;
+    for (var at = edit.start; at < edit.end; at++) {
+      next = formatted.text.indexOf(raw.text[at], next);
+      if (next < 0 || next >= edit.start + edit.text.length) return null;
+      if (at == value) mapped = next;
+      next++;
+    }
+    return mapped;
   }
 
   TextEditingValue? selectionOf(TextEditingValue next) {

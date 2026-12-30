@@ -68,6 +68,13 @@ void main() {
     'match x:\ncase 1:\nmatch y:\ncase 2:\npass\ncase 3:':
         'match x:\n    case 1:\n        match y:\n            case 2:\n'
             '                pass\n            case 3:|',
+    'try:\nif a:\nb()\nelse:\nc()\nfinally:':
+        'try:\n    if a:\n        b()\n    else:\n        c()\nfinally:|',
+    'try:\na()\nexcept:\nb()\nelse:\nc()\nfinally:':
+        'try:\n    a()\nexcept:\n    b()\nelse:\n    c()\nfinally:|',
+    'try:\nif a:\nb()\nexcept ValueError:':
+        'try:\n    if a:\n        b()\nexcept ValueError:|',
+    'try:\na()\nexcept* ValueError:': 'try:\n    a()\nexcept* ValueError:|',
     // This one belongs to the value.
     'if a:\nx = (\n1\nif a\nelse 2':
         'if a:\n    x = (\n        1\n        if a\n        else 2|\n    )',
@@ -93,6 +100,10 @@ void main() {
   for (final (code, wanted) in [
     ('def f():\n    g("""\nHi\n""")|', 'def f():\n    g("""\nHi\n""")\n    |'),
     ('a = [\n    1,\n|\n]', 'a = [\n    1,\n\n    |\n]'),
+    (
+      'a = [\n    [1,\n        2],|\n]',
+      'a = [\n    [1,\n        2],\n    |\n]'
+    ),
     ('f([\n    1\n], [|2, 3])', 'f([\n    1\n], [\n    |2, 3])'),
     (
       'd = {\n    "a": """\nhi\n""",|\n}',
@@ -144,7 +155,8 @@ void main() {
     ('"', 'x = |name|', 'x = "|name|"'),
     ('(y)', 'x = |name|', 'x = (y)|'),
     ('"', 'x = |a\nb|', 'x = "|'),
-    ('"', "x = '|a|'", "x = '\"|'"),
+    ("'", 'x = "Say |hi|"', 'x = "Say \'|hi|\'"'),
+    ("'", '# Say |hi|', "# Say '|hi|'"),
   ]) {
     test('typing $keys over a selection: ${code.replaceAll('\n', ' ')}',
         () => expect(type(keys, code), wanted));
@@ -155,6 +167,8 @@ void main() {
     ('x))', 'print(len(|))', 'print(len(x))|'),
     ('hi")', 'print("|")', 'print("hi")|'),
     (']', 'a = [\n    1\n|\n]', 'a = [\n    1\n]|'),
+    (')', 'print(1|)\nitems = [', 'print(1)|\nitems = ['),
+    ('"""', 'x = """a|"""', 'x = """a"""|'),
     // These are needed.
     (')', 'f(\n    2|\n)', 'f(\n    2)|\n)'),
     ('))', 'print(len(x|)', 'print(len(x))|'),
@@ -180,6 +194,41 @@ void main() {
   ]) {
     test('an opening bracket in $code', () => expect(type('(', code), wanted));
   }
+
+  check('quotes in and after a string', {
+    'x = """a""""""b"""': 'x = """a""""""b"""|',
+    // A keyboard that adds curly quotes adds them on both sides.
+    "x = 'don’t'": "x = 'don’t'|",
+    'x = ‘hi’': "x = 'hi'|",
+    'x = “hi”': 'x = "hi"|',
+  });
+
+  test('the spaces in a string stay when the cursor leaves them', () {
+    const value = TextEditingValue(
+        text: 'x = """a\n    \nb"""',
+        selection: TextSelection.collapsed(offset: 13));
+    final result = PythonInputEngine().formatEditUpdate(value,
+        value.copyWith(selection: const TextSelection.collapsed(offset: 0)));
+    expect(result.text, value.text);
+  });
+
+  test('a bracket in code that became a comment is text', () {
+    final engine = PythonInputEngine();
+    TextEditingValue insert(TextEditingValue value, int at, String text) {
+      final moved =
+          value.copyWith(selection: TextSelection.collapsed(offset: at));
+      return engine.formatEditUpdate(
+          engine.formatEditUpdate(value, moved),
+          TextEditingValue(
+              text: value.text.replaceRange(at, at, text),
+              selection: TextSelection.collapsed(offset: at + text.length)));
+    }
+
+    var value = insert(TextEditingValue.empty, 0, '(');
+    value = insert(value, 0, '#');
+    value = insert(value, 2, ')');
+    expect(value.text, '#())');
+  });
 
   test('a closing bracket after the editable part is not gone past', () {
     const value = TextEditingValue(
