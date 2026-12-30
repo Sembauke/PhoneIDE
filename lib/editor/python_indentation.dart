@@ -1382,18 +1382,21 @@ class PythonIndentModel {
       'finally': {'try', 'except', 'else'},
       'case': {'case'},
     };
-    final blockIds = line.blockIds;
-    for (final block in blocks.reversed) {
-      if (block.headerStartLine >= row ||
-          block.guideColumn > line.indentColumn) {
-        continue;
-      }
-      if (block.endLine < row - 1 && !blockIds.contains(block.id)) {
-        continue;
+    // A clause belongs to the last statement of its column, unless there is one
+    // further to the left in between. Inside brackets it is part of a value.
+    var column = line.indentColumn + 1;
+    final starts = row == 0 || !_raw[row - 1].after.continued;
+    for (var above = row - 1; starts && above >= 0 && column > 0; above--) {
+      final other = _raw[above];
+      if (other.kind != PythonLineKind.code || other.column >= column) continue;
+      column = other.column;
+      if (other.keyword == 'match') {
+        // It is the first one of this `match`, and in the right place.
+        clauses.putIfAbsent('case', () => line.indentColumn);
       }
       for (final entry in compatible.entries) {
-        if (entry.value.contains(block.keyword)) {
-          clauses.putIfAbsent(entry.key, () => block.guideColumn);
+        if (entry.value.contains(other.keyword)) {
+          clauses.putIfAbsent(entry.key, () => other.column);
         }
       }
     }

@@ -308,6 +308,35 @@ void main() {
     expect(state.debugGuideSnapshot!.syncInputAnalyses, 0);
     await _closeLarge(tester);
   });
+
+  testWidgets('brackets around a selection keep it selected in a large file',
+      (tester) async {
+    final source = _largeSource('ab');
+    final state = await _openLarge(tester, source);
+    final start = source.length - 2;
+    state.inController.selection =
+        TextSelection(baseOffset: start, extentOffset: source.length);
+    await tester.pump();
+    _nativeInsert(tester, state, '(');
+    await _until(tester, () => state.inController.text.endsWith('\n(ab)'));
+    expect(state.inController.selection,
+        TextSelection(baseOffset: start + 1, extentOffset: start + 3));
+    _nativeInsert(tester, state, 'x');
+    await _until(tester, () => state.inController.text.endsWith('\n(x)'));
+    await _closeLarge(tester);
+  });
+
+  testWidgets('a quick backspace after a closing bracket in a large file',
+      (tester) async {
+    final state = await _openLarge(tester, _largeSource(''));
+    _nativeInsert(tester, state, '(');
+    await _until(tester, () => state.inController.text.endsWith('\n()'));
+    _nativeInsert(tester, state, ')');
+    _nativeBackspace(tester, state);
+    _nativeInsert(tester, state, '(');
+    await _until(tester, () => state.inController.text.endsWith('\n(()'));
+    await _closeLarge(tester);
+  });
 }
 
 String _largeSource(String tail) =>

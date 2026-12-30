@@ -60,6 +60,17 @@ void main() {
         'if a:\n    if b:\n        pass\n    elif c:|',
     'def f():\ntry:\npass\nexcept E:':
         'def f():\n    try:\n        pass\n    except E:|',
+    'while x:\nif a: b()\nelse:': 'while x:\n    if a: b()\n    else:|',
+    'for i in x:\nif i:\npass\n# no\nelse:':
+        'for i in x:\n    if i:\n        pass\n    # no\n    else:|',
+    'if x:\nif i:\npass\n\nelif y:':
+        'if x:\n    if i:\n        pass\n\n    elif y:|',
+    'match x:\ncase 1:\nmatch y:\ncase 2:\npass\ncase 3:':
+        'match x:\n    case 1:\n        match y:\n            case 2:\n'
+            '                pass\n            case 3:|',
+    // This one belongs to the value.
+    'if a:\nx = (\n1\nif a\nelse 2':
+        'if a:\n    x = (\n        1\n        if a\n        else 2|\n    )',
     // There is no `if` of its own here.
     'for i in x:\ny()\nelse:': 'for i in x:\n    y()\nelse:|',
     'if a:\nif b:\npass\nelse:\npass\nelse:':
@@ -72,6 +83,25 @@ void main() {
         'd = {\n    "a": [\n        1,\n        2|\n    ]\n}',
     'x = 1 + \\\n2 + \\\n3': 'x = 1 + \\\n    2 + \\\n    3|',
   });
+
+  check('the row after a statement of several rows', {
+    'print("a",\n"b")\nx': 'print("a",\n    "b")\nx|',
+    'if (a and\nb):\nx': 'if (a and\n    b):\n    x|',
+    'def f():\nreturn g(1,\n2)\nx': 'def f():\n    return g(1,\n        2)\nx|',
+  });
+
+  for (final (code, wanted) in [
+    ('def f():\n    g("""\nHi\n""")|', 'def f():\n    g("""\nHi\n""")\n    |'),
+    ('a = [\n    1,\n|\n]', 'a = [\n    1,\n\n    |\n]'),
+    ('f([\n    1\n], [|2, 3])', 'f([\n    1\n], [\n    |2, 3])'),
+    (
+      'd = {\n    "a": """\nhi\n""",|\n}',
+      'd = {\n    "a": """\nhi\n""",\n    |\n}'
+    ),
+  ]) {
+    test('Enter in ${code.replaceAll('\n', '⏎')}',
+        () => expect(type('\n', code), wanted));
+  }
 
   check('a closing bracket on a line of its own', {
     'a = [\n1,\n2\n]': 'a = [\n    1,\n    2\n]|',
@@ -119,6 +149,50 @@ void main() {
     test('typing $keys over a selection: ${code.replaceAll('\n', ' ')}',
         () => expect(type(keys, code), wanted));
   }
+
+  for (final (keys, code, wanted) in [
+    ('1)', 'print(|)', 'print(1)|'),
+    ('x))', 'print(len(|))', 'print(len(x))|'),
+    ('hi")', 'print("|")', 'print("hi")|'),
+    (']', 'a = [\n    1\n|\n]', 'a = [\n    1\n]|'),
+    // These are needed.
+    (')', 'f(\n    2|\n)', 'f(\n    2)|\n)'),
+    ('))', 'print(len(x|)', 'print(len(x))|'),
+    (')', 'print((a|)\nx = 1', 'print((a)|)\nx = 1'),
+    (')', "print('(|)')", "print('()|)')"),
+    ('"', r'x = "a\|"', r'x = "a\"|"'),
+  ]) {
+    test('typing $keys where code has a closing one: $code',
+        () => expect(type(keys, code), wanted));
+  }
+
+  check('a closing bracket in a comment or string leaves the next line alone', {
+    'print(\na,  # one (uno)': 'print(\n    a,  # one (uno)|\n)',
+    'x = [\n1,  # see [1]': 'x = [\n    1,  # see [1]|\n]',
+    'x = [\n# a [b]': 'x = [\n    # a [b]|\n]',
+  });
+
+  for (final (code, wanted) in [
+    ('print(len|))', 'print(len(|))'),
+    ('print(int(input|)))', 'print(int(input(|)))'),
+    ('print(len|)', 'print(len(|))'),
+    ('print(len|)\nprint(1)', 'print(len(|))\nprint(1)'),
+  ]) {
+    test('an opening bracket in $code', () => expect(type('(', code), wanted));
+  }
+
+  test('a closing bracket after the editable part is not gone past', () {
+    const value = TextEditingValue(
+        text: 'print(x)', selection: TextSelection.collapsed(offset: 7));
+    final result = PythonInputEngine().formatEditUpdate(
+        value,
+        const TextEditingValue(
+            text: 'print(x))', selection: TextSelection.collapsed(offset: 8)),
+        editableStart: 6,
+        editableEnd: 7);
+    expect(result.text, 'print(x))');
+    expect(result.selection.extentOffset, 8);
+  });
 
   test('a bracket added inside of a pair gets its own closing one', () {
     final engine = PythonInputEngine();

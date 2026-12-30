@@ -163,10 +163,7 @@ class PythonInputEngine {
         if (!context.inString &&
             !context.inComment &&
             _canPairAt(oldValue.text, caret, character) &&
-            // This opening one was missing.
-            !(context.bracketDepth == 0 &&
-                ')]}'.contains(closer) &&
-                oldValue.text.startsWith(closer, caret))) {
+            !_closesAll(newValue, closer)) {
           final triple = (character == '"' || character == "'") &&
               caret >= 2 &&
               oldValue.text.substring(caret - 2, caret) == character * 2;
@@ -199,62 +196,92 @@ class PythonInputEngine {
     return _finish(oldValue, newValue, editableStart, end);
   }
 
-  /// Goes past the closing [character] that was added, instead of doubling it.
+  /// Goes past the closing [character] that is there already, instead of
+  /// doubling it.
   TextEditingValue? _typeClosing(
       TextEditingValue value, String character, int start, int end,
       {PythonIndentModel? model}) {
+    if (!_closing.containsValue(character)) return null;
     final text = value.text;
     final caret = value.selection.extentOffset;
+    final isQuote = _closing.containsKey(character);
     var next = caret;
-    if (')]}'.contains(character)) {
-      // The added one may be on the next line, after an Enter.
-      while (next < text.length && ' \t\r\n'.contains(text[next])) {
-        next++;
-      }
+    // An added bracket may be on the next line, after an Enter.
+    while (!isQuote && next < text.length && ' \t\r\n'.contains(text[next])) {
+      next++;
+    }
+    if (!text.startsWith(character, next) ||
+        next >= end ||
+        isQuote && _isEscaped(text, caret)) {
+      return null;
     }
     final pair = _pairAt(next, character);
-    if (pair == null) return null;
-    final isQuote = pair.opening == pair.closing;
-    if (isQuote && _isEscaped(text, caret)) return null;
-    if (!isQuote) {
-      // It may be for another bracket that was opened in between.
-      final analysis = model ?? _analyze(text);
-      if (analysis.contextAt(caret).bracketDepth >
-          analysis.contextAt(pair.open + 1).bracketDepth) {
-        return null;
-      }
+    final inIndentation =
+        text.substring(_lineStart(text, caret), caret).trim().isEmpty;
+    // One that wasn't added stays on its own line.
+    if (pair == null && next > caret && !inIndentation) return null;
+    final analysis = model ?? _analyze(text);
+    if (pair == null || !isQuote) {
+      final context = analysis.contextAt(caret);
+      // In a comment or a string it is text, the one further on is code.
+      if (next > caret && (context.inComment || context.inString)) return null;
+      // One that wasn't added is still not needed twice.
+      final isNeeded = isQuote
+          ? !context.inString || analysis.contextAt(caret + 1).inString
+          : context.inString ||
+              context.inComment ||
+              context.bracketDepth == 0 ||
+              analysis.lines.last.endState.bracketDepth > 0;
+      final isAdded = pair != null &&
+          // It may be for another bracket that was opened in between.
+          context.bracketDepth <=
+              analysis.contextAt(pair.open + 1).bracketDepth;
+      if (isNeeded && !isAdded) return null;
     }
 
+    final length = pair?.closing.length ?? 1;
     var from = caret;
-    if (pair.closing.length > 1) {
+    if (length > 1) {
       // Until there are three, these are quotes in the text.
       from = caret - 2;
-      if (from < pair.open + pair.opening.length ||
+      if (from < pair!.open + pair.opening.length ||
           text.substring(from, caret) != character * 2 ||
           _isEscaped(text, from)) {
         return null;
       }
-    } else if (next > caret) {
-      final lineStart = _lineStart(text, caret);
-      if (text.substring(lineStart, caret).trim().isEmpty) {
-        from = lineStart;
+    }
+    final close = next;
+    if (next > caret) {
+      if (inIndentation) {
+        from = _lineStart(text, caret);
         next = _lineStart(text, next);
       }
     }
     final closed = from == next
         ? value.copyWith(
-            selection: TextSelection.collapsed(
-                offset: pair.close + pair.closing.length),
+            selection: TextSelection.collapsed(offset: close + length),
             composing: TextRange.empty)
-        : _replace(value, from, next, '',
-            caret: from + pair.close + pair.closing.length - next);
+        : _replace(value, from, next, '', caret: from + close + length - next);
     final result = _finish(value, closed, start, end);
     if (result.text == closed.text) {
-      final close = result.selection.extentOffset - pair.closing.length;
-      _pairs.removeWhere(
-          (other) => other.open == pair.open && other.close == close);
+      final caret = result.selection.extentOffset;
+      _pairs
+          .removeWhere((other) => other.close + other.closing.length == caret);
     }
     return result;
+  }
+
+  /// Whether the bracket that was just typed is the missing one of a [closer]
+  /// after it: without another one, every bracket is closed.
+  bool _closesAll(TextEditingValue value, String closer) {
+    final caret = value.selection.extentOffset;
+    if (!')]}'.contains(closer) || !value.text.startsWith(closer, caret)) {
+      return false;
+    }
+    final analysis = PythonIndentModel.analyze(value.text, options: options);
+    return analysis.lines
+        .skip(analysis.lineAtOffset(caret))
+        .any((line) => line.endState.bracketDepth == 0);
   }
 
   /// Puts brackets or quotes around the selected text. It stays selected, so
@@ -277,10 +304,17 @@ class PythonInputEngine {
     final result = TextEditingValue(
         text: value.text.replaceRange(from, to, '$character$selected$closer'),
         selection: TextSelection(baseOffset: from + 1, extentOffset: to + 1));
+    final inside = [
+      for (final pair in _pairs)
+        if (pair.open >= from && pair.close + pair.closing.length <= to)
+          pair.copyWith(open: pair.open + 1, close: pair.close + 1)
+    ];
     final accepted = _finish(value, result, start, end);
     if (accepted.text == result.text) {
-      _pairs.add(_InsertedPair(
-          open: from, close: to + 1, opening: character, closing: closer));
+      _pairs
+        ..addAll(inside)
+        ..add(_InsertedPair(
+            open: from, close: to + 1, opening: character, closing: closer));
     }
     return accepted;
   }
@@ -368,23 +402,34 @@ class PythonInputEngine {
 
     var indentation = prefix;
     final inLiteral = context.inString || context.inComment;
-    if (context.opensBlock && !context.inString) {
-      indentation += analysis.indentUnit;
-    } else if (!inLiteral) {
-      final before = analysis.contextAt(lineStart);
-      final continues = lineStart > 0 &&
-          analysis
-              .contextAt(lineStart - _newlineBefore(base.text, lineStart))
-              .explicitContinuation;
-      if (context.bracketDepth > before.bracketDepth ||
-          context.explicitContinuation && !continues) {
-        indentation += analysis.indentUnit;
-      } else if (context.bracketDepth > 0 || context.explicitContinuation) {
+    if (!context.inString) {
+      final row = analysis.lineAtOffset(caret);
+      final inBrackets = context.bracketDepth > 0;
+      if (inBrackets || context.explicitContinuation) {
+        final from = _rowOfItem(analysis, row, inBrackets: inBrackets);
+        indentation = analysis.lines[from].indentPrefix;
+        final before = from == 0 ? null : analysis.lines[from - 1].endState;
+        final opens = inBrackets
+            ? context.bracketDepth >
+                _leastDepth(base.text, analysis,
+                    analysis.lines[from].startOffset, caret)
+            : !(before?.backslashContinuation ?? false);
         // The next one of several rows lines up with this one.
-      } else if (context.terminalStatement) {
-        indentation = _prefixAtColumn(prefix,
-            math.max(0, pythonIndentColumns(prefix) - _indentStep(analysis)),
-            usesTabs: analysis.usesTabs);
+        if (opens) indentation += analysis.indentUnit;
+      } else {
+        // The statement may have started some rows ago.
+        indentation = analysis
+            .lines[analysis.lines[row].logicalStartLine.clamp(0, row)]
+            .indentPrefix;
+        if (context.opensBlock) {
+          indentation += analysis.indentUnit;
+        } else if (context.terminalStatement && !inLiteral) {
+          indentation = _prefixAtColumn(
+              indentation,
+              math.max(
+                  0, pythonIndentColumns(indentation) - _indentStep(analysis)),
+              usesTabs: analysis.usesTabs);
+        }
       }
     }
 
@@ -403,6 +448,30 @@ class PythonInputEngine {
     }
     return _replace(base, caret, caret, '$newline$indentation',
         caret: caret + newline.length + indentation.length);
+  }
+
+  /// The row with the start of the item that is at [row], which is another one
+  /// after a string over several rows. An empty row has no item.
+  static int _rowOfItem(PythonIndentModel analysis, int row,
+      {required bool inBrackets}) {
+    while (row > 0 &&
+        (analysis.lines[row - 1].endState.inString ||
+            inBrackets && analysis.lines[row].text.isEmpty)) {
+      row--;
+    }
+    return row;
+  }
+
+  /// The fewest brackets that are open between [start] and [end].
+  static int _leastDepth(
+      String text, PythonIndentModel analysis, int start, int end) {
+    var depth = analysis.contextAt(start).bracketDepth;
+    for (var offset = start; offset < end; offset++) {
+      if (')]}'.contains(text[offset])) {
+        depth = math.min(depth, analysis.contextAt(offset + 1).bracketDepth);
+      }
+    }
+    return depth;
   }
 
   TextEditingValue backspace(TextEditingValue value,
