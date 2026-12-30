@@ -168,7 +168,8 @@ class PythonInputEngine {
 
     if (collapsed && selectionReplacement && inserted.length == 1) {
       final character = inserted;
-      final closed = _typeClosing(oldValue, character, editableStart, end);
+      final closed =
+          _typeClosing(oldValue, character, editableStart, end, model: model);
       if (closed != null) return closed;
       // Ordinary letters do not need lexical state. In particular, typing
       // during a large background invalidation must not scan every line.
@@ -217,7 +218,8 @@ class PythonInputEngine {
 
   /// Goes past the closing [character] that was added, instead of doubling it.
   TextEditingValue? _typeClosing(
-      TextEditingValue value, String character, int start, int end) {
+      TextEditingValue value, String character, int start, int end,
+      {PythonIndentModel? model}) {
     final text = value.text;
     final caret = value.selection.extentOffset;
     var next = caret;
@@ -231,6 +233,14 @@ class PythonInputEngine {
     if (pair == null) return null;
     final isQuote = pair.opening == pair.closing;
     if (isQuote && _isEscaped(text, caret)) return null;
+    if (!isQuote) {
+      // It may be for another bracket that was opened in between.
+      final analysis = model ?? _analyze(text);
+      if (analysis.contextAt(caret).bracketDepth >
+          analysis.contextAt(pair.open + 1).bracketDepth) {
+        return null;
+      }
+    }
 
     var from = caret;
     if (pair.closing.length > 1) {

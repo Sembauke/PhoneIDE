@@ -120,6 +120,26 @@ void main() {
         () => expect(type(keys, code), wanted));
   }
 
+  test('a bracket added inside of a pair gets its own closing one', () {
+    final engine = PythonInputEngine();
+    TextEditingValue key(TextEditingValue value, int caret, String key) =>
+        engine.formatEditUpdate(
+            value.copyWith(selection: TextSelection.collapsed(offset: caret)),
+            TextEditingValue(
+                text: value.text.replaceRange(caret, caret, key),
+                selection: TextSelection.collapsed(offset: caret + 1)));
+    var value = parse('|');
+    for (final character in 'print(a + b'.split('')) {
+      value = key(value, value.selection.extentOffset, character);
+    }
+    value = key(value, 'print('.length, '(');
+    expect(show(value), 'print((|a + b)');
+    value = key(value, 'print((a + b'.length, ')');
+    expect(show(value), 'print((a + b)|)');
+    value = key(value, 'print((a + b)'.length, ')');
+    expect(show(value), 'print((a + b))|');
+  });
+
   testWidgets('a pair is still known after undo and redo', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(MaterialApp(
