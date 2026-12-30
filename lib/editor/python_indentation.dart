@@ -156,9 +156,11 @@ class PythonCaretContext {
       required this.kind,
       required this.inString,
       required this.inComment,
+      required this.stringDepth,
+      required this.isText,
       required this.opensBlock,
       required this.terminalStatement,
-      required this.bracketDepth,
+      required this.brackets,
       required this.explicitContinuation,
       required this.indentColumn,
       required this.displayIndentColumn,
@@ -173,9 +175,19 @@ class PythonCaretContext {
   final PythonLineKind kind;
   final bool inString;
   final bool inComment;
+
+  /// How many strings and their `{}` this is inside of.
+  final int stringDepth;
+
+  /// Whether this is in a comment or the text of a string, and not in the code
+  /// of an f-string.
+  final bool isText;
   final bool opensBlock;
   final bool terminalStatement;
-  final int bracketDepth;
+
+  /// The brackets that are open.
+  final String brackets;
+  int get bracketDepth => brackets.length;
   final bool explicitContinuation;
   final int indentColumn;
   final int displayIndentColumn;
@@ -1058,6 +1070,9 @@ class _RawLineView extends ListBase<_RawLine> {
       throw UnsupportedError('Immutable Python model');
 }
 
+final _matchHeader = RegExp(r'^\s*(?:match|case)\b(?!\s*[=.,:)])[^#]*:');
+final _bareExcept = RegExp(r'^\s*except\s*:');
+
 class PythonIndentModel {
   PythonIndentModel._(
       this.text,
@@ -1390,6 +1405,13 @@ class PythonIndentModel {
       final other = _raw[above];
       if (other.kind != PythonLineKind.code || other.column >= column) continue;
       column = other.column;
+      final text = _source[above].text;
+      if (const {'match', 'case'}.contains(other.keyword) &&
+          !other.after.continued &&
+          !_matchHeader.hasMatch(text)) {
+        // These are names too.
+        continue;
+      }
       if (other.keyword == 'match') {
         // It is the first one of this `match`, and in the right place.
         clauses.putIfAbsent('case', () => line.indentColumn);
@@ -1398,7 +1420,9 @@ class PythonIndentModel {
         if (entry.value.contains(other.keyword) &&
             (entry.key != 'finally' ||
                 other.keyword != 'else' ||
-                _isElseOfTry(above))) {
+                _isElseOfTry(above)) &&
+            // Nothing is left for another one after it.
+            (entry.key != 'except' || !_bareExcept.hasMatch(text))) {
           clauses.putIfAbsent(entry.key, () => other.column);
         }
       }
@@ -1452,9 +1476,13 @@ class PythonIndentModel {
         kind: line.kind,
         inString: scanned.after.inString,
         inComment: scanned.commentOffset >= 0,
+        stringDepth: scanned.after._modes.length,
+        isText: scanned.commentOffset >= 0 ||
+            scanned.after._modes.isNotEmpty &&
+                scanned.after._modes.last.kind != _ModeKind.field,
         opensBlock: scanned.opener,
         terminalStatement: terminates,
-        bracketDepth: scanned.after.bracketDepth,
+        brackets: scanned.after.brackets,
         explicitContinuation: scanned.after.backslashContinuation,
         indentColumn: line.indentColumn,
         displayIndentColumn: line.displayIndentColumn,

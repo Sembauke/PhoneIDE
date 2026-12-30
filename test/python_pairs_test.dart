@@ -75,6 +75,13 @@ void main() {
     'try:\nif a:\nb()\nexcept ValueError:':
         'try:\n    if a:\n        b()\nexcept ValueError:|',
     'try:\na()\nexcept* ValueError:': 'try:\n    a()\nexcept* ValueError:|',
+    // Nothing goes after an `except` without a name.
+    'try:\ntry:\na()\nexcept:\nb()\nexcept ValueError:':
+        'try:\n    try:\n        a()\n    except:\n        b()\n'
+            'except ValueError:|',
+    // These are names here.
+    'match x:\ncase 1:\nmatch = 2\ncase 2:':
+        'match x:\n    case 1:\n        match = 2\n    case 2:|',
     // This one belongs to the value.
     'if a:\nx = (\n1\nif a\nelse 2':
         'if a:\n    x = (\n        1\n        if a\n        else 2|\n    )',
@@ -169,6 +176,11 @@ void main() {
     (']', 'a = [\n    1\n|\n]', 'a = [\n    1\n]|'),
     (')', 'print(1|)\nitems = [', 'print(1)|\nitems = ['),
     ('"""', 'x = """a|"""', 'x = """a"""|'),
+    (')', 'print(1|); items = [', 'print(1)|; items = ['),
+    (']', 'print([1|]', 'print([1]|'),
+    (')', 'x = f"{len(a|)}"', 'x = f"{len(a)|}"'),
+    ("'", 'x = f"{a[\'b|\']}"', 'x = f"{a[\'b\'|]}"'),
+    ('"""', r'x = """a\"""b|"""', r'x = """a\"""b"""|'),
     // These are needed.
     (')', 'f(\n    2|\n)', 'f(\n    2)|\n)'),
     ('))', 'print(len(x|)', 'print(len(x))|'),
@@ -212,22 +224,50 @@ void main() {
     expect(result.text, value.text);
   });
 
-  test('a bracket in code that became a comment is text', () {
-    final engine = PythonInputEngine();
-    TextEditingValue insert(TextEditingValue value, int at, String text) {
-      final moved =
-          value.copyWith(selection: TextSelection.collapsed(offset: at));
-      return engine.formatEditUpdate(
-          engine.formatEditUpdate(value, moved),
-          TextEditingValue(
-              text: value.text.replaceRange(at, at, text),
-              selection: TextSelection.collapsed(offset: at + text.length)));
-    }
+  for (final (added, closing) in [('(', ')'), ('"', '"')]) {
+    test('a $added in code that became a comment is text', () {
+      final engine = PythonInputEngine();
+      var value = _insert(engine, TextEditingValue.empty, 0, added);
+      value = _insert(engine, value, 0, '#');
+      value = _insert(engine, value, 2, closing);
+      expect(value.text, '#$added$closing$closing');
+    });
+  }
 
-    var value = insert(TextEditingValue.empty, 0, '(');
-    value = insert(value, 0, '#');
-    value = insert(value, 2, ')');
-    expect(value.text, '#())');
+  test('a curly quote closes what a curly quote opened', () {
+    final engine = PythonInputEngine();
+    var value = engine.formatEditUpdate(
+        const TextEditingValue(
+            text: 'a b',
+            selection: TextSelection(baseOffset: 2, extentOffset: 3)),
+        const TextEditingValue(
+            text: 'a “', selection: TextSelection.collapsed(offset: 3)));
+    expect(value.text, 'a "b"');
+    value = _insert(engine, value, 4, '”');
+    expect(value.text, 'a "b"');
+    expect(value.selection.extentOffset, 5);
+    value = _insert(engine, engine.backspace(value), 4, '”');
+    expect(value.text, 'a "b"');
+  });
+
+  test('a clause that is indented by hand stays there', () {
+    final engine = PythonInputEngine();
+    const code = 'if a:\n    b\nelse';
+    var value = engine.indent(const TextEditingValue(
+        text: code, selection: TextSelection.collapsed(offset: code.length)));
+    value = _insert(engine, value, value.text.length, ':');
+    expect(value.text, 'if a:\n    b\n    else:');
+  });
+
+  test('a pair is still known after undoing a lot', () {
+    final engine = PythonInputEngine();
+    final first = _insert(engine, TextEditingValue.empty, 0, '(');
+    var value = first;
+    for (var i = 0; i < 300; i++) {
+      value = _insert(engine, value, 0, 'a');
+    }
+    engine.restore(value, first);
+    expect(engine.backspace(first).text, '');
   });
 
   test('a closing bracket after the editable part is not gone past', () {
@@ -299,4 +339,16 @@ void main() {
     expect(controller.text, 'print(a)');
     expect(controller.selection.extentOffset, controller.text.length);
   });
+}
+
+/// Moves the cursor to [at] and types [text].
+TextEditingValue _insert(
+    PythonInputEngine engine, TextEditingValue value, int at, String text) {
+  final moved = engine.formatEditUpdate(
+      value, value.copyWith(selection: TextSelection.collapsed(offset: at)));
+  return engine.formatEditUpdate(
+      moved,
+      TextEditingValue(
+          text: moved.text.replaceRange(at, at, text),
+          selection: TextSelection.collapsed(offset: at + text.length)));
 }
