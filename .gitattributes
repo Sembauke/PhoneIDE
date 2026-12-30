@@ -1,0 +1,4 @@
+# Copied or generated from other projects, see assets/grammars/ATTRIBUTION.md.
+# This makes GitHub fold them in pull requests.
+assets/grammars/*.json linguist-generated
+lib/highlighting/engine/names/*_library.dart linguist-generated
