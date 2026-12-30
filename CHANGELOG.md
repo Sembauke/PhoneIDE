@@ -26,7 +26,7 @@
   - `tagPunctuation`, for the `<` and `>` around tags: `punctuation`.
 - Add `EditorSyntaxTheme.everforestDark`, a soft green palette taken from the real "Everforest Dark" theme (see `assets/grammars/ATTRIBUTION.md`).
 - `EditorState.undo()` and `.redo()` now work in every language, acting on whichever region is currently focused. They previously did nothing outside Python.
-- Suggest the rest of a word in the code itself, faintly and with a small button after it. A tap on either completes the word. The suggestions are the names in the open document, common words of its language, and closing tags. They are off by default: set `EditorOptions.showSuggestions` to show them, and `suggestionColor` to change how faint they are.
+- Suggest the rest of a word in the code itself, faintly and with a small button after it. A tap on either completes the word. The suggestions are the names in the open document, common words of its language, and closing tags. They are off by default: set `EditorOptions.showSuggestions` to show them, `suggestionColor` to change how faint they are, and `suggestionLabel` to translate what a screen reader says.
 
 ### 4.1.0
 

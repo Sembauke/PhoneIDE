@@ -96,4 +96,102 @@ void main() {
     'const userName = 1;\nconst a = <p>{us|}': 'erName',
     'const userName = 1;\nconst a = <p>us|': '',
   });
+
+  // What came out of trying to break it.
+  check('html', {
+    '<ul>\n  <li>One</l|': 'i>',
+    '<ul>\n  <li>One</li|': '',
+    '<ul>\n  <li|': '',
+    '<select>\n</se|': 'lect>',
+    '<footer>\n<p>a</p>\n</fo|': 'oter>',
+    '<table><tr><th>A</th|': '',
+    '<h1 title="a > b"><!-- <b> --></|': 'h1>',
+    '<DIV>|': '^</div>',
+    '<BR>|': '',
+    '<!-- Add <h1> here -->\n<h1>|\n</h1>': '',
+    '<style>\nh1 { color: red; }\n</|': 'style>',
+    '<script>\nconst a = "<b>";\n</|': 'script>',
+    '<div\n  cl|': 'ass="^"',
+    '<input re|': '',
+    '<input req|': 'uired',
+  });
+  check('css', {
+    'h1 { padding| }': '',
+    'h1 { margi| }': '',
+    'h1 { margin-| }': 'top: ',
+    'h1 { flex-direction: row|; }': '',
+    'h1 { display: ce|; }': '',
+    'h1 { text-align: ce|; }': 'nter',
+    'h1 { color: red !im|; }': 'portant',
+    'h1 { color: #ba|; }': '',
+    'h1 { width: 10re|; }': '',
+    'h1 { background: url(im|); }': '',
+    'h1 {\n  background: linear-gradient(\n    wh|\n  );\n}': 'ite',
+    'h1 {\n  transition:\n    op|\n}': 'acity',
+    'h1 { grid-template-columns: repeat(auto-|); }': 'fit',
+  });
+  check('javascript', {
+    'cons|': '',
+    'conso|': 'le',
+    'console.log(1);\ncons|': '',
+    'document.querySelector|': '',
+    'fetch(url)\n  .th|': 'en',
+    'const a = nums\n  .fi|': 'lter',
+    'const num1 = 1, nu|': '',
+    'function add(num1, nu|)': '',
+    'const num1 = 1;\nfunction add(a = nu|)': 'm1',
+    'switch (a) {\n  default:\n    obj.d|': '',
+    'const userName = 1;\nconst r = /us|': '',
+    'const userName = 1;\nconst r = 4 / us|': 'erName',
+    'const userName = 1;\nconst { us|': '',
+    'const list = [...userNames, ...us|]': 'erNames',
+    'import us|': '',
+  });
+  check('jsx', {
+    'const a = <div>\n  <Foo disabled={n > 1} />\n</|': 'div>',
+    'const a = <div>\n  {/* <span> */}\n</|': 'div>',
+    'const a = <div>{n < max && m > 1}</|': 'div>',
+    'const a = <><h1>a</h1></|': '',
+    'const a = <Link><p>a</p></|': 'Link>',
+    'const a = (\n  <div>|\n    <div className="line" />\n  </div>\n);': '',
+    'const a = <div cl|>': 'assName="^"',
+    'const a = <button onCl|>': 'ick={^}',
+    'function UserCard() {}\nconst a = <Us|': 'erCard',
+  });
+  check('tsx', {
+    'const [a, b] = useState<string>("");\nreturn (\n<div>\n<h1>a</h1>\n</|':
+        'div>',
+  });
+  check('typescript', {
+    'const x: st|': 'ring',
+    'const x: Array<st|': 'ring',
+    'interface UserData {}\nlet a: Us|': 'erData',
+  });
+  check('python', {
+    'if no|': '',
+    'x = st|': '',
+    'with open("f") as|': '',
+    'import ra|': 'ndom',
+    'import math, ra|': 'ndom',
+    'from random import ra|': 'ndint',
+    'def add(num1, nu|)': '',
+    'class A:\n    def go(se|)': 'lf',
+    'class A:\n    def __in|': 'it__',
+    'if a:\n    x = 1\nelse:\n    text.e|': 'xtend',
+    'numbers = 1\nfor nu|': '',
+    'class A:\n    def go(self):\n        self.l|': '',
+  });
+
+  test('a very long line does not slow it down', () {
+    final code = '${'a(b,c);' * 12000}\nzq';
+    final result = TextMateHighlighterRegistry.instance
+        .highlighterFor('javascript')!
+        .tokenize(code);
+    final clock = Stopwatch()..start();
+    for (var i = 0; i < 5; i++) {
+      suggestAt('javascript', result.lines, result.tokens, 1, 2);
+    }
+    // It takes some milliseconds. Looking up every name took over a second.
+    expect(clock.elapsedMilliseconds, lessThan(1000));
+  });
 }

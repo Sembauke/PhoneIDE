@@ -11,7 +11,14 @@ const javaScriptWords = [
   'Math', 'Number', 'String', 'Array', 'Object', 'Boolean', 'Date', 'Promise',
   'JSON', 'Map', 'Set', 'RegExp', 'Error', 'parseInt', 'parseFloat', 'isNaN',
   'window', 'localStorage', 'setTimeout', 'setInterval', 'clearTimeout',
-  'clearInterval', 'fetch', 'alert', 'prompt', 'confirm',
+  'clearInterval', 'fetch', 'alert', 'prompt', 'confirm', 'do', 'in', 'of',
+];
+
+const typeScriptTypes = [
+  'string', 'number', 'boolean', 'void', 'null', 'undefined', 'any', //
+  'unknown', 'never', 'object', 'Array', 'Promise', 'Record', 'Partial',
+  'Readonly', 'Pick', 'Omit', 'Map', 'Set', 'Date', 'Error', 'HTMLElement',
+  'HTMLInputElement', 'HTMLButtonElement', 'Event',
 ];
 
 /// By what is before the dot. The empty name is for anything else.
@@ -55,7 +62,19 @@ const pythonWords = [
   'min', 'max', 'abs', 'round', 'map', 'filter', 'reversed', 'any', 'all',
   'isinstance', 'type', 'super', 'property', 'staticmethod', 'classmethod',
   'ValueError', 'TypeError', 'KeyError', 'IndexError', 'Exception',
-  '__init__', '__str__', '__repr__', '__name__',
+  '__name__', 'as', 'del',
+];
+
+const pythonMethods = [
+  '__init__', '__str__', '__repr__', '__len__', '__eq__', '__add__', //
+  '__iter__', '__next__', '__getitem__', '__enter__', '__exit__',
+];
+
+const pythonModules = [
+  'random', 'math', 'datetime', 'json', 'time', 'os', 'sys', 're', 'string', //
+  'collections', 'itertools', 'functools', 'csv', 'typing', 'unittest', 'copy',
+  'statistics', 'pathlib', 'sqlite3', 'requests', 'numpy', 'pandas',
+  'matplotlib', 'flask', 'dataclasses', 'abc', 'enum',
 ];
 
 const pythonMembers = {
@@ -100,6 +119,7 @@ const _colors = [
   'navy', 'teal', 'crimson', 'tomato', 'gold', 'silver', 'coral', 'salmon',
   'whitesmoke', 'linear-gradient',
 ];
+const _sizes = ['auto', 'fit-content', 'max-content', 'min-content', 'calc'];
 const _borderStyles = ['solid', 'dashed', 'dotted', 'none', 'double'];
 
 const cssValues = {
@@ -109,7 +129,10 @@ const cssValues = {
   'border': [..._borderStyles, ..._colors],
   'border-color': _colors,
   'border-style': _borderStyles,
-  'display': ['flex', 'grid', 'block', 'inline-block', 'none', 'inline'],
+  'display': [
+    'flex', 'grid', 'block', 'inline-block', 'none', 'inline', //
+    'inline-flex', 'inline-grid',
+  ],
   'justify-content': _alignments,
   'align-items': _alignments,
   'align-content': _alignments,
@@ -133,13 +156,63 @@ const cssValues = {
   'transform': ['translate', 'rotate', 'scale', 'translateX', 'translateY'],
   'list-style-type': ['none', 'square', 'circle', 'decimal'],
   'white-space': ['nowrap', 'pre', 'normal', 'pre-wrap'],
+  'width': _sizes,
+  'height': _sizes,
+  'max-width': _sizes,
+  'max-height': _sizes,
+  'min-width': _sizes,
+  'min-height': _sizes,
+  'flex-basis': _sizes,
+  'margin': ['auto'],
+  'margin-top': ['auto'],
+  'margin-bottom': ['auto'],
+  'margin-left': ['auto'],
+  'margin-right': ['auto'],
+  'top': ['auto'],
+  'left': ['auto'],
+  'right': ['auto'],
+  'bottom': ['auto'],
+  'border-top': [..._borderStyles, ..._colors],
+  'border-bottom': [..._borderStyles, ..._colors],
+  'border-left': [..._borderStyles, ..._colors],
+  'border-right': [..._borderStyles, ..._colors],
+  'outline': [..._borderStyles, ..._colors],
+  'box-shadow': ['inset', 'none', ..._colors],
+  'text-shadow': ['none', ..._colors],
+  'background-image': ['linear-gradient', 'radial-gradient', 'none'],
+  'background-size': ['cover', 'contain', 'auto'],
+  'background-position': ['center', 'top', 'bottom', 'left', 'right'],
+  'background-repeat': ['no-repeat', 'repeat', 'repeat-x', 'repeat-y'],
+  'justify-self': ['center', 'stretch', 'start', 'end'],
+  'place-items': ['center', 'stretch', 'start', 'end'],
+  'vertical-align': ['middle', 'top', 'bottom', 'baseline'],
+  'visibility': ['hidden', 'visible', 'collapse'],
+  'float': ['left', 'right', 'none'],
+  'clear': ['both', 'left', 'right', 'none'],
+  'font-size': ['large', 'medium', 'small', 'larger', 'smaller'],
+  'list-style': ['none', 'square', 'circle', 'decimal'],
+  'border-collapse': ['collapse', 'separate'],
+  'transition': [
+    'background-color', 'color', 'opacity', 'transform', 'all', 'width', //
+    'height', 'linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out',
+  ],
+  'animation': [
+    'infinite', 'linear', 'alternate', 'forwards', 'ease', 'ease-in', //
+    'ease-out', 'ease-in-out', 'none',
+  ],
+  'filter': ['blur', 'brightness', 'grayscale', 'drop-shadow', 'none'],
   'grid-template-columns': ['repeat', 'minmax', 'auto'],
   'grid-template-rows': ['repeat', 'minmax', 'auto'],
 };
 
-const cssCommonValues = [
-  'auto', 'none', 'inherit', 'initial', 'important', 'calc', 'solid', 'center', //
-];
+/// Every property takes these.
+const cssCommonValues = ['inherit', 'initial', 'unset'];
+
+const cssFunctionValues = {
+  'linear-gradient': _colors,
+  'radial-gradient': ['circle', 'ellipse', ..._colors],
+  'repeat': ['auto-fit', 'auto-fill', 'minmax'],
+};
 
 const htmlTags = [
   'div', 'section', 'main', 'button', 'input', 'label', 'form', 'span', //
@@ -147,7 +220,9 @@ const htmlTags = [
   'link', 'meta', 'title', 'head', 'body', 'html', 'table', 'thead', 'tbody',
   'textarea', 'select', 'option', 'fieldset', 'legend', 'figure',
   'figcaption', 'img', 'video', 'audio', 'source', 'iframe', 'blockquote',
-  'code', 'details', 'summary', 'dialog', 'canvas', 'template', 'time',
+  'code', 'details', 'summary', 'dialog', 'canvas', 'template', 'time', 'li',
+  'ul', 'ol', 'dl', 'dt', 'dd', 'th', 'td', 'tr', 'tfoot', 'em', 'br', 'hr',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'sub', 'sup', 'del', 'ins',
 ];
 
 const htmlVoidTags = {
@@ -160,4 +235,25 @@ const htmlAttributes = [
   'style', 'target', 'title', 'action', 'method', 'width', 'height', 'rel',
   'lang', 'charset', 'content', 'onclick', 'aria-label', 'aria-hidden',
   'role', 'data-', 'colspan', 'rowspan', 'maxlength', 'minlength', 'pattern',
+  'required', 'checked', 'disabled', 'readonly', 'selected', 'multiple',
+  'autofocus', 'autoplay', 'controls', 'loop', 'muted', 'hidden', 'defer',
+  'async', 'id', 'for',
 ];
+
+/// Attributes without a value.
+const htmlFlags = {
+  'required', 'checked', 'disabled', 'readonly', 'selected', 'multiple', //
+  'autofocus', 'autoplay', 'controls', 'loop', 'muted', 'hidden', 'defer',
+  'async',
+};
+
+const jsxAttributes = [
+  'className', 'onClick', 'onChange', 'onSubmit', 'value', 'type', 'name', //
+  'placeholder', 'href', 'src', 'alt', 'style', 'key', 'ref', 'htmlFor',
+  'disabled', 'checked', 'required', 'readOnly', 'defaultValue', 'title',
+  'target', 'width', 'height', 'role', 'aria-label', 'aria-hidden',
+  'onKeyDown', 'onFocus', 'onBlur', 'onMouseEnter', 'onMouseLeave', 'id',
+];
+
+/// Attributes whose value is code, not text.
+final jsxCodeAttribute = RegExp(r'^(?:on[A-Z]\w*|value|style|key|ref)$');

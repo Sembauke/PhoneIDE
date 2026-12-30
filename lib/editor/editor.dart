@@ -109,6 +109,7 @@ class EditorState extends State<Editor> {
   final _activeLine = ValueNotifier<int?>(null);
   final _editorFocused = ValueNotifier<bool>(false);
   final _suggestion = ValueNotifier<_ActiveSuggestion?>(null);
+  double _viewportWidth = double.infinity;
   final _widthCache = _ContentWidthCache();
   @visibleForTesting
   int get debugContentWidthMeasurements => _widthCache.measurements;
@@ -306,7 +307,10 @@ class EditorState extends State<Editor> {
         }
         _updateActiveLine();
         _editorFocused.value = _focusNodes.values.any((node) => node.hasFocus);
-        if (!_editorFocused.value) _suggestion.value = null;
+        final shown = _suggestion.value;
+        if (shown != null && !_focusNodes[shown.position]!.hasFocus) {
+          _showSuggestion(null);
+        }
       });
     }
     scrollController.addListener(_syncGutter);
@@ -337,6 +341,10 @@ class EditorState extends State<Editor> {
             oldWidget.options.regionOptions?.end) {
       isLoading = true;
       _initializeEditor();
+    }
+    if (widget.defaultLanguage != oldWidget.defaultLanguage ||
+        !widget.options.showSuggestions) {
+      _showSuggestion(null);
     }
     _applySyntaxTheme();
   }
@@ -396,10 +404,10 @@ class EditorState extends State<Editor> {
     if (isLoading) return;
     if (!textChanged && previous.selection != controller.selection) {
       _breakUndoGroup();
-      _suggestion.value = null;
+      _showSuggestion(null, notify: false);
     }
     if (textChanged) {
-      _suggestion.value = _findSuggestion(position);
+      _showSuggestion(_findSuggestion(position), notify: false);
       _revealSuggestion();
       if (!_performingHistory && _isPython && previous.composing.isCollapsed) {
         _recordUndo(position, previous, current: controller.value);
@@ -532,7 +540,7 @@ class EditorState extends State<Editor> {
     _activePosition = RegionPosition.inner;
     _lastText = _sourceText;
     _applySyntaxTheme();
-    _suggestion.value = null;
+    _showSuggestion(null);
     setState(() => isLoading = false);
     _updateActiveLine();
     var initialScrollApplied = false;
@@ -715,19 +723,8 @@ class EditorState extends State<Editor> {
         strut);
     final gutterWidth =
         math.max(options.linebarWidth, numberWidth + _gutterPadding);
-    var contentWidth = _widthCache.measure(document, style, scaler,
+    final contentWidth = _widthCache.measure(document, style, scaler,
         tabWidth: _isPython ? _pythonOptions.effectiveTabWidth : null);
-    if (options.showSuggestions) {
-      contentWidth = math.max(contentWidth, _suggestionWidth(style, scaler));
-      if (horizontalController.hasClients) {
-        // Don't jump back when a suggestion that made the line longer goes.
-        final scroll = horizontalController.position;
-        if (scroll.hasContentDimensions && scroll.pixels > 0) {
-          contentWidth =
-              math.max(contentWidth, scroll.pixels + scroll.viewportDimension);
-        }
-      }
-    }
     _shareSurroundings(document);
     final pythonModel = _currentPythonModel;
     final guides = options.showIndentGuides && pythonModel == null
@@ -769,6 +766,10 @@ class EditorState extends State<Editor> {
           child: LayoutBuilder(builder: (context, constraints) {
             final viewportWidth =
                 constraints.maxWidth - (options.showLinebar ? gutterWidth : 0);
+            if (_viewportWidth != viewportWidth) {
+              _viewportWidth = viewportWidth;
+              _revealSuggestion();
+            }
             return AnimatedBuilder(
               animation: _textLayout,
               builder: (context, child) {
@@ -801,7 +802,11 @@ class EditorState extends State<Editor> {
                             style,
                             _textLayout,
                             math.max(
-                                contentWidth, math.max(0.0, viewportWidth)))),
+                                options.showSuggestions
+                                    ? math.max(contentWidth,
+                                        _suggestionWidth(style, scaler))
+                                    : contentWidth,
+                                math.max(0.0, viewportWidth)))),
                   ]),
             );
           }),
@@ -856,6 +861,7 @@ class EditorState extends State<Editor> {
                           activeLine: _activeLine,
                           suggestion: _suggestion,
                           onAcceptSuggestion: _acceptSuggestion,
+                          viewportWidth: _viewportWidth,
                           pythonModel: _currentPythonModel,
                           scrollController: scrollController,
                           horizontalScrollController: horizontalController,

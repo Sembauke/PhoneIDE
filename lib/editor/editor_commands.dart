@@ -453,7 +453,6 @@ extension _PythonCommands on EditorState {
       final model = _currentPythonModel;
       if (caret == null || model == null) return;
       final row = model.lineAtOffset(caret);
-      final line = model.lines[row];
       final box = _textLayout.boxForLine(row);
       if (scrollController.hasClients && box != null) {
         final position = scrollController.position;
@@ -465,24 +464,33 @@ extension _PythonCommands on EditorState {
                 : position.pixels;
         scrollController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
       }
-      if (horizontalController.hasClients) {
-        final style = _style(context);
-        final width = _measureText(
-            line.text.substring(
-                0, (caret - line.startOffset).clamp(0, line.text.length)),
-            style,
-            MediaQuery.textScalerOf(context),
-            StrutStyle.fromTextStyle(style, forceStrutHeight: true));
-        final position = horizontalController.position;
-        final target = width + _contentPadding * 2 >
-                position.pixels + position.viewportDimension
-            ? width + _contentPadding * 2 - position.viewportDimension
-            : width < position.pixels
-                ? math.max(0.0, width - _contentPadding)
-                : position.pixels;
-        horizontalController
-            .jumpTo(target.clamp(0.0, position.maxScrollExtent));
-      }
+      _revealCaretSideways();
     });
+  }
+
+  void _revealCaretSideways() {
+    if (horizontalController.hasClients) {
+      final style = _style(context);
+      // The model can be older than what was just typed.
+      final controller = _controller(_activePosition);
+      final width = _measureText(
+          _expandTabs(
+              _lineBefore(
+                  controller.text,
+                  controller.selection.extentOffset
+                      .clamp(0, controller.text.length)),
+              _tabWidth),
+          style,
+          MediaQuery.textScalerOf(context),
+          StrutStyle.fromTextStyle(style, forceStrutHeight: true));
+      final position = horizontalController.position;
+      final target = width + _contentPadding * 2 >
+              position.pixels + position.viewportDimension
+          ? width + _contentPadding * 2 - position.viewportDimension
+          : width < position.pixels
+              ? math.max(0.0, width - _contentPadding)
+              : position.pixels;
+      horizontalController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+    }
   }
 }

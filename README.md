@@ -110,7 +110,8 @@ With `showSuggestions: true`, the editor shows how the word at the cursor could 
 on, faintly in the code itself and with a small button after it. A tap on either
 completes the word. It suggests names from the open document first, then common
 words of the language, and closing tags. It takes the button's color from
-`cursorColor`; `suggestionColor` sets that of the text.
+`cursorColor`; `suggestionColor` sets that of the text. `suggestionLabel` sets what a screen reader says
+for it, to translate it.
 
 Indentation guides are enabled by default; set `showIndentGuides: false` to hide
 them. `indentSize` must be positive and defaults to 4. Each complete level of

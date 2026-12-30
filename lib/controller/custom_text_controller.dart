@@ -52,6 +52,62 @@ class TextEditingControllerIDE extends TextEditingController {
     return _highlighter?.tokenize(text);
   }
 
+  int? _hiddenFrom;
+
+  /// Leaves out the rest of the line after [offset], without moving anything,
+  /// for when it is drawn somewhere else.
+  void hideRestOfLine(int? offset, {bool notify = true}) {
+    if (_hiddenFrom == offset) return;
+    _hiddenFrom = offset;
+    if (notify) notifyListeners();
+  }
+
+  /// The code after [offset] on its line, in color.
+  List<TextSpan> restOfLine(int offset) {
+    final row = '\n'.allMatches(text.substring(0, offset)).length;
+    final lines = _highlighter
+        ?.buildTextSpan(text, syntaxTheme: syntaxTheme)
+        .children;
+    if (lines == null) return const [];
+    return _splitLine(lines[row * 2] as TextSpan, _columnOf(offset)).$2;
+  }
+
+  int _columnOf(int offset) =>
+      offset == 0 ? 0 : offset - (text.lastIndexOf('\n', offset - 1) + 1);
+
+  static (List<TextSpan>, List<TextSpan>) _splitLine(
+      TextSpan line, int column) {
+    final before = <TextSpan>[], after = <TextSpan>[];
+    var at = 0;
+    for (final span in line.children?.cast<TextSpan>() ?? [line]) {
+      final text = span.text ?? '';
+      final cut = (column - at).clamp(0, text.length);
+      if (cut > 0) {
+        before.add(TextSpan(text: text.substring(0, cut), style: span.style));
+      }
+      if (cut < text.length) {
+        after.add(TextSpan(text: text.substring(cut), style: span.style));
+      }
+      at += text.length;
+    }
+    return (before, after);
+  }
+
+  void _hideRestOfLine(TextSpan highlighted) {
+    final offset = _hiddenFrom;
+    if (offset == null || offset >= text.length || text[offset] == '\n') return;
+    final row = '\n'.allMatches(text.substring(0, offset)).length;
+    final lines = highlighted.children!;
+    final (before, after) =
+        _splitLine(lines[row * 2] as TextSpan, _columnOf(offset));
+    lines[row * 2] = TextSpan(children: [
+      ...before,
+      for (final span in after)
+        TextSpan(
+            text: span.text, style: const TextStyle(color: Colors.transparent)),
+    ]);
+  }
+
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -81,6 +137,7 @@ class TextEditingControllerIDE extends TextEditingController {
           style: style,
           syntaxTheme: syntaxTheme,
         );
+    if (_highlighter != null) _hideRestOfLine(highlighted);
     if (!withComposing ||
         !value.isComposingRangeValid ||
         value.composing.isCollapsed) {

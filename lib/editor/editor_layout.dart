@@ -24,6 +24,21 @@ double _measureText(
   return width;
 }
 
+/// [line] with its indentation in spaces, as wide as it is drawn.
+String _expandTabs(String line, int? tabWidth) {
+  if (tabWidth == null || !line.contains('\t')) return line;
+  var column = 0;
+  return line.replaceFirstMapped(RegExp(r'^[ \t]*'), (match) {
+    final prefix = StringBuffer();
+    for (final c in match[0]!.codeUnits) {
+      final count = c == 9 ? tabWidth - column % tabWidth : 1;
+      prefix.write(' ' * count);
+      column += count;
+    }
+    return prefix.toString();
+  });
+}
+
 class _ContentWidthCache {
   _EditorDocument? _document;
   TextStyle? _style;
@@ -50,19 +65,7 @@ class _ContentWidthCache {
         for (final source in region.lines) {
           used.add(source);
           final width = _lineWidths.putIfAbsent(source, () {
-            var line = source;
-            if (tabWidth != null && line.contains('\t')) {
-              var column = 0;
-              line = line.replaceFirstMapped(RegExp(r'^[ \t]*'), (match) {
-                final prefix = StringBuffer();
-                for (final c in match[0]!.codeUnits) {
-                  final count = c == 9 ? tabWidth - column % tabWidth : 1;
-                  prefix.write(' ' * count);
-                  column += count;
-                }
-                return prefix.toString();
-              });
-            }
+            final line = _expandTabs(source, tabWidth);
             assert(() {
               measurements++;
               return true;
@@ -270,6 +273,7 @@ class _CodeField extends StatelessWidget {
       required this.activeLine,
       required this.suggestion,
       required this.onAcceptSuggestion,
+      required this.viewportWidth,
       this.pythonModel,
       this.inputFormatter,
       required this.onCommand,
@@ -293,6 +297,7 @@ class _CodeField extends StatelessWidget {
   final ValueListenable<int?> activeLine;
   final ValueListenable<_ActiveSuggestion?> suggestion;
   final VoidCallback onAcceptSuggestion;
+  final double viewportWidth;
   final List<_IndentGuideSegment> indentGuides;
   final PythonIndentModel? pythonModel;
   final TextInputFormatter? inputFormatter;
@@ -392,6 +397,10 @@ class _CodeField extends StatelessWidget {
             const SingleActivator(LogicalKeyboardKey.keyZ,
                 meta: true, shift: true): () => onCommand(EditorCommand.redo),
           }, child: textField);
+    // A screen reader reads the code before the suggestion for it.
+    final withOrder = options.showSuggestions
+        ? Semantics(sortKey: const OrdinalSortKey(0), child: field)
+        : field;
     return _TextLayoutHost(
         layout: layout,
         region: region,
@@ -445,19 +454,19 @@ class _CodeField extends StatelessWidget {
                     style: style,
                     debugOnGeometry: debugOnGuideGeometry,
                     editorFocused: editorFocused,
-                    child: field)
+                    child: withOrder)
               else
-                field,
+                withOrder,
               if (options.showSuggestions && options.isEditable)
                 _InlineSuggestion(
                     active: suggestion,
                     region: region,
+                    controller: controller,
                     layout: layout,
                     style: style,
                     options: options,
-                    background: Color.alphaBlend(
-                        options.activeLineColor ?? Colors.transparent,
-                        regionOptions?.color ?? options.backgroundColor),
+                    tabWidth: controller.indentTabWidth,
+                    viewportWidth: viewportWidth,
                     onAccept: onAcceptSuggestion),
             ]),
           ),

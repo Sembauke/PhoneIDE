@@ -36,6 +36,7 @@ class EditorOptions {
     this.isEditable = true,
     this.showSuggestions = false,
     this.suggestionColor,
+    this.suggestionLabel,
     this.fontFamily,
   }) {
     if (!fontSize.isFinite || fontSize <= 0) {
@@ -103,6 +104,10 @@ class EditorOptions {
 
   /// Null uses a faint tint of [textColor].
   final Color? suggestionColor;
+
+  /// What a screen reader says for the button that completes a word. Null
+  /// uses 'Complete' and the word.
+  final String Function(String word)? suggestionLabel;
   final bool showLinebar;
   final String? fontFamily;
   EditorOptions copyWith({
@@ -132,6 +137,7 @@ class EditorOptions {
     bool? isEditable,
     bool? showSuggestions,
     Object? suggestionColor = _unchanged,
+    Object? suggestionLabel = _unchanged,
     bool? showLinebar,
     Object? fontFamily = _unchanged,
   }) =>
@@ -185,6 +191,9 @@ class EditorOptions {
         suggestionColor: identical(suggestionColor, _unchanged)
             ? this.suggestionColor
             : suggestionColor as Color?,
+        suggestionLabel: identical(suggestionLabel, _unchanged)
+            ? this.suggestionLabel
+            : suggestionLabel as String Function(String word)?,
         showLinebar: showLinebar ?? this.showLinebar,
         fontFamily: identical(fontFamily, _unchanged)
             ? this.fontFamily
@@ -220,6 +229,7 @@ class EditorOptions {
       isEditable == other.isEditable &&
       showSuggestions == other.showSuggestions &&
       suggestionColor == other.suggestionColor &&
+      suggestionLabel == other.suggestionLabel &&
       showLinebar == other.showLinebar &&
       fontFamily == other.fontFamily;
 
@@ -251,6 +261,7 @@ class EditorOptions {
         isEditable,
         showSuggestions,
         suggestionColor,
+        suggestionLabel,
         showLinebar,
         fontFamily,
       ]);
