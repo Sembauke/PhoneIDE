@@ -34,6 +34,8 @@ class EditorOptions {
     this.showLinebar = true,
     this.takeFullHeight = true,
     this.isEditable = true,
+    this.showSuggestions = false,
+    this.suggestionColor,
     this.fontFamily,
   }) {
     if (!fontSize.isFinite || fontSize <= 0) {
@@ -94,6 +96,13 @@ class EditorOptions {
   final EditorRegionOptions? regionOptions;
   final bool takeFullHeight;
   final bool isEditable;
+
+  /// Whether to show how the word at the cursor could go on, in the code
+  /// itself. A tap on it completes the word.
+  final bool showSuggestions;
+
+  /// Null uses a faint tint of [textColor].
+  final Color? suggestionColor;
   final bool showLinebar;
   final String? fontFamily;
   EditorOptions copyWith({
@@ -121,6 +130,8 @@ class EditorOptions {
     Object? regionOptions = _unchanged,
     bool? takeFullHeight,
     bool? isEditable,
+    bool? showSuggestions,
+    Object? suggestionColor = _unchanged,
     bool? showLinebar,
     Object? fontFamily = _unchanged,
   }) =>
@@ -170,6 +181,10 @@ class EditorOptions {
             : regionOptions as EditorRegionOptions?,
         takeFullHeight: takeFullHeight ?? this.takeFullHeight,
         isEditable: isEditable ?? this.isEditable,
+        showSuggestions: showSuggestions ?? this.showSuggestions,
+        suggestionColor: identical(suggestionColor, _unchanged)
+            ? this.suggestionColor
+            : suggestionColor as Color?,
         showLinebar: showLinebar ?? this.showLinebar,
         fontFamily: identical(fontFamily, _unchanged)
             ? this.fontFamily
@@ -203,6 +218,8 @@ class EditorOptions {
       regionOptions == other.regionOptions &&
       takeFullHeight == other.takeFullHeight &&
       isEditable == other.isEditable &&
+      showSuggestions == other.showSuggestions &&
+      suggestionColor == other.suggestionColor &&
       showLinebar == other.showLinebar &&
       fontFamily == other.fontFamily;
 
@@ -232,6 +249,8 @@ class EditorOptions {
         regionOptions,
         takeFullHeight,
         isEditable,
+        showSuggestions,
+        suggestionColor,
         showLinebar,
         fontFamily,
       ]);

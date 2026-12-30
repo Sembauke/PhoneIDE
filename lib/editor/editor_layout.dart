@@ -268,6 +268,8 @@ class _CodeField extends StatelessWidget {
       required this.style,
       required this.layout,
       required this.activeLine,
+      required this.suggestion,
+      required this.onAcceptSuggestion,
       this.pythonModel,
       this.inputFormatter,
       required this.onCommand,
@@ -289,6 +291,8 @@ class _CodeField extends StatelessWidget {
   final TextStyle style;
   final _EditorTextLayout layout;
   final ValueListenable<int?> activeLine;
+  final ValueListenable<_ActiveSuggestion?> suggestion;
+  final VoidCallback onAcceptSuggestion;
   final List<_IndentGuideSegment> indentGuides;
   final PythonIndentModel? pythonModel;
   final TextInputFormatter? inputFormatter;
@@ -444,6 +448,17 @@ class _CodeField extends StatelessWidget {
                     child: field)
               else
                 field,
+              if (options.showSuggestions && options.isEditable)
+                _InlineSuggestion(
+                    active: suggestion,
+                    region: region,
+                    layout: layout,
+                    style: style,
+                    options: options,
+                    background: Color.alphaBlend(
+                        options.activeLineColor ?? Colors.transparent,
+                        regionOptions?.color ?? options.backgroundColor),
+                    onAccept: onAcceptSuggestion),
             ]),
           ),
         ));

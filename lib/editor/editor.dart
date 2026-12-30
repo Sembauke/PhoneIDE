@@ -12,6 +12,7 @@ import 'package:phone_ide/editor/editor_options.dart';
 import 'package:phone_ide/editor/python_indentation.dart';
 import 'package:phone_ide/editor/python_analysis_worker.dart';
 import 'package:phone_ide/editor/python_input.dart';
+import 'package:phone_ide/editor/suggestions.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
 import 'package:phone_ide/models/textfield_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +22,7 @@ part 'editor_history.dart';
 part 'editor_indentation.dart';
 part 'editor_input.dart';
 part 'editor_layout.dart';
+part 'editor_suggestion.dart';
 part 'editor_text_layout.dart';
 part 'editor_syntax.dart';
 part 'editor_python.dart';
@@ -106,6 +108,7 @@ class EditorState extends State<Editor> {
   String _lastText = '';
   final _activeLine = ValueNotifier<int?>(null);
   final _editorFocused = ValueNotifier<bool>(false);
+  final _suggestion = ValueNotifier<_ActiveSuggestion?>(null);
   final _widthCache = _ContentWidthCache();
   @visibleForTesting
   int get debugContentWidthMeasurements => _widthCache.measurements;
@@ -303,6 +306,7 @@ class EditorState extends State<Editor> {
         }
         _updateActiveLine();
         _editorFocused.value = _focusNodes.values.any((node) => node.hasFocus);
+        if (!_editorFocused.value) _suggestion.value = null;
       });
     }
     scrollController.addListener(_syncGutter);
@@ -392,8 +396,11 @@ class EditorState extends State<Editor> {
     if (isLoading) return;
     if (!textChanged && previous.selection != controller.selection) {
       _breakUndoGroup();
+      _suggestion.value = null;
     }
     if (textChanged) {
+      _suggestion.value = _findSuggestion(position);
+      _revealSuggestion();
       if (!_performingHistory && _isPython && previous.composing.isCollapsed) {
         _recordUndo(position, previous, current: controller.value);
       }
@@ -448,6 +455,7 @@ class EditorState extends State<Editor> {
     }
     _activeLine.dispose();
     _editorFocused.dispose();
+    _suggestion.dispose();
     scrollController.dispose();
     horizontalController.dispose();
     linebarController.dispose();
@@ -524,6 +532,7 @@ class EditorState extends State<Editor> {
     _activePosition = RegionPosition.inner;
     _lastText = _sourceText;
     _applySyntaxTheme();
+    _suggestion.value = null;
     setState(() => isLoading = false);
     _updateActiveLine();
     var initialScrollApplied = false;
@@ -706,8 +715,19 @@ class EditorState extends State<Editor> {
         strut);
     final gutterWidth =
         math.max(options.linebarWidth, numberWidth + _gutterPadding);
-    final contentWidth = _widthCache.measure(document, style, scaler,
+    var contentWidth = _widthCache.measure(document, style, scaler,
         tabWidth: _isPython ? _pythonOptions.effectiveTabWidth : null);
+    if (options.showSuggestions) {
+      contentWidth = math.max(contentWidth, _suggestionWidth(style, scaler));
+      if (horizontalController.hasClients) {
+        // Don't jump back when a suggestion that made the line longer goes.
+        final scroll = horizontalController.position;
+        if (scroll.hasContentDimensions && scroll.pixels > 0) {
+          contentWidth =
+              math.max(contentWidth, scroll.pixels + scroll.viewportDimension);
+        }
+      }
+    }
     _shareSurroundings(document);
     final pythonModel = _currentPythonModel;
     final guides = options.showIndentGuides && pythonModel == null
@@ -834,6 +854,8 @@ class EditorState extends State<Editor> {
                           style: style,
                           layout: layout,
                           activeLine: _activeLine,
+                          suggestion: _suggestion,
+                          onAcceptSuggestion: _acceptSuggestion,
                           pythonModel: _currentPythonModel,
                           scrollController: scrollController,
                           horizontalScrollController: horizontalController,

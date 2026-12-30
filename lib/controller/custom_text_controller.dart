@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:phone_ide/editor/editor_syntax_theme.dart';
 import 'package:phone_ide/highlighting/engine/incremental_highlighter.dart';
+import 'package:phone_ide/highlighting/engine/tokenizer.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
 
 class TextEditingControllerIDE extends TextEditingController {
@@ -39,6 +40,16 @@ class TextEditingControllerIDE extends TextEditingController {
     if (_syntaxTheme == value) return;
     _syntaxTheme = value;
     notifyListeners();
+  }
+
+  /// What the highlighter finds in the whole document, and the line of it that
+  /// this text starts at. Null until this text has been highlighted once.
+  ({List<String> lines, List<List<Token>> tokens, int firstLine})? tokenize() {
+    if (_highlighterLanguage != _language) return null;
+    _highlighter
+      ?..textBefore = textBefore
+      ..textAfter = textAfter;
+    return _highlighter?.tokenize(text);
   }
 
   @override

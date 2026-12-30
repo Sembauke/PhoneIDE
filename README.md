@@ -72,6 +72,7 @@ EditorOptions(
   showIndentGuides: true,
   indentSize: 4,
   indentGuideColor: const Color(0x405E5470),
+  showSuggestions: true, // Off by default.
   syntaxTheme: const EditorSyntaxTheme(
     foreground: Color(0xFF2B2140),
     comment: Color(0xFF5E5470),
@@ -104,6 +105,12 @@ and pixel rounding can affect their height. `linebarWidth` is a minimum; the gut
 larger text or longer line numbers. Long source lines scroll horizontally.
 The editor supplies its own field decoration, independently of the host's
 `InputDecorationTheme`.
+
+With `showSuggestions: true`, the editor shows how the word at the cursor could go
+on, faintly in the code itself and with a small button after it. A tap on either
+completes the word. It suggests names from the open document first, then common
+words of the language, and closing tags. It takes the button's color from
+`cursorColor`; `suggestionColor` sets that of the text.
 
 Indentation guides are enabled by default; set `showIndentGuides: false` to hide
 them. `indentSize` must be positive and defaults to 4. Each complete level of
