@@ -72,6 +72,7 @@ EditorOptions(
   showIndentGuides: true,
   indentSize: 4,
   indentGuideColor: const Color(0x405E5470),
+  showSuggestions: true, // Off by default.
   syntaxTheme: const EditorSyntaxTheme(
     foreground: Color(0xFF2B2140),
     comment: Color(0xFF5E5470),
@@ -104,6 +105,29 @@ and pixel rounding can affect their height. `linebarWidth` is a minimum; the gut
 larger text or longer line numbers. Long source lines scroll horizontally.
 The editor supplies its own field decoration, independently of the host's
 `InputDecorationTheme`.
+
+With `showSuggestions: true`, the editor shows how the word at the cursor could go
+on, faintly in the code itself and with a small button after it. A tap on either
+completes the word. It suggests names from the open document first, then common
+words of the language, and closing tags. It also adds a dot or brackets where
+those always follow, and typing the added `)` goes past it.
+
+After the name of a tag, it offers the end of it and the closing tag, and after the name
+of an attribute `=""`. Someone who wants an attribute first can just type on. Tags that
+need one, such as `img`, only get their name.
+
+When typing stops right before code that closes something, the same button takes the
+cursor past it, one step for each tap: out of a quote, a bracket or a tag, and to the
+end of a block if the next row only closes it. It adds no code. In CSS, it adds the `;`
+after a value that can be finished: after `10px`, but not after `10`.
+
+Brackets, quotes and backticks get their closing one while typing, as they always do in
+Python. Enter between a pair, or between an opening and a closing tag, gives the cursor a
+row of its own, and Backspace in an empty pair removes both. In text, such as a string, a
+comment or the text of a page, nothing is added.
+
+The button takes its color from `cursorColor`; `suggestionColor` sets that of the text.
+`suggestionLabel` and `stepLabel` set what a screen reader says for it, to translate it.
 
 Indentation guides are enabled by default; set `showIndentGuides: false` to hide
 them. `indentSize` must be positive and defaults to 4. Each complete level of

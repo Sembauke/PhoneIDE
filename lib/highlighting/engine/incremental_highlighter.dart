@@ -78,6 +78,24 @@ class IncrementalHighlighter {
   /// document.
   int linesRetokenized = 0;
 
+  String _documentWith(String text) => [
+        if (textBefore != null) textBefore!,
+        text,
+        if (textAfter != null) textAfter!,
+      ].join('\n');
+
+  /// The tokens of every line of the document that [text] is a part of, and
+  /// which of those lines it starts at. [buildTextSpan] reuses them.
+  ({List<String> lines, List<List<Token>> tokens, int firstLine}) tokenize(
+      String text) {
+    _update(_documentWith(text));
+    return (
+      lines: _lines,
+      tokens: _tokensByLine,
+      firstLine: textBefore == null ? 0 : '\n'.allMatches(textBefore!).length + 1,
+    );
+  }
+
   /// Re-tokenizes only what changed in [text] since the last call, then
   /// builds a [TextSpan] coloring it per [syntaxTheme] (defaulting to
   /// [EditorSyntaxTheme.everforestDark] if not given). [style] carries
@@ -86,7 +104,7 @@ class IncrementalHighlighter {
   /// from its ancestors.
   TextSpan buildTextSpan(String text, {TextStyle? style, EditorSyntaxTheme? syntaxTheme}) {
     final before = textBefore == null ? '' : '$textBefore\n';
-    final document = textAfter == null ? '$before$text' : '$before$text\n$textAfter';
+    final document = _documentWith(text);
     _update(document);
     final first = '\n'.allMatches(before).length;
     final last = first + '\n'.allMatches(text).length;

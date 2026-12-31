@@ -2,10 +2,19 @@ part of 'editor.dart';
 
 class _EditorIndentFormatter extends TextInputFormatter {
   const _EditorIndentFormatter(
-      {required this.language, required this.indentSize});
+      {required this.controller,
+      required this.indentSize,
+      required this.closesBrackets,
+      required this.onTypedPast});
 
-  final String language;
+  final TextEditingControllerIDE controller;
   final int indentSize;
+
+  /// Whether brackets and quotes get their closing one.
+  final bool closesBrackets;
+
+  /// Called when a closing one that is there already was typed.
+  final VoidCallback onTypedPast;
   static final _leadingWhitespace = RegExp(r'^[ \t]*');
 
   @override
@@ -18,6 +27,20 @@ class _EditorIndentFormatter extends TextInputFormatter {
         !newValue.selection.isCollapsed ||
         (newValue.composing.isValid && !newValue.composing.isCollapsed)) {
       return newValue;
+    }
+    if (closesBrackets && BracketPairs.supports(controller.language)) {
+      final code =
+          controller.text == oldValue.text ? controller.tokenize() : null;
+      final next = code == null
+          ? null
+          : BracketPairs(
+                  controller.language, oldValue.text, code.lines, code.tokens,
+                  firstLine: code.firstLine, indentSize: indentSize)
+              .format(oldValue, newValue);
+      if (next != null) {
+        if (next.text == oldValue.text) onTypedPast();
+        return next;
+      }
     }
     final dedented = _backspaceIndentation(oldValue, newValue);
     if (dedented != null) return dedented;
@@ -42,7 +65,7 @@ class _EditorIndentFormatter extends TextInputFormatter {
     final beforeCaret = oldValue.text.substring(0, start);
     final line = beforeCaret.substring(beforeCaret.lastIndexOf('\n') + 1);
     var indentation = _leadingWhitespace.firstMatch(line)!.group(0)!;
-    final openings = _blockOpeningLines(beforeCaret, language);
+    final openings = _blockOpeningLines(beforeCaret, controller.language);
     if (openings.contains('\n'.allMatches(beforeCaret).length)) {
       indentation += indentation.contains('\t') ? '\t' : ' ' * indentSize;
     }

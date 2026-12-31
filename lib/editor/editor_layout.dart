@@ -24,6 +24,21 @@ double _measureText(
   return width;
 }
 
+/// [line] with its indentation in spaces, as wide as it is drawn.
+String _expandTabs(String line, int? tabWidth) {
+  if (tabWidth == null || !line.contains('\t')) return line;
+  var column = 0;
+  return line.replaceFirstMapped(RegExp(r'^[ \t]*'), (match) {
+    final prefix = StringBuffer();
+    for (final c in match[0]!.codeUnits) {
+      final count = c == 9 ? tabWidth - column % tabWidth : 1;
+      prefix.write(' ' * count);
+      column += count;
+    }
+    return prefix.toString();
+  });
+}
+
 class _ContentWidthCache {
   _EditorDocument? _document;
   TextStyle? _style;
@@ -50,19 +65,7 @@ class _ContentWidthCache {
         for (final source in region.lines) {
           used.add(source);
           final width = _lineWidths.putIfAbsent(source, () {
-            var line = source;
-            if (tabWidth != null && line.contains('\t')) {
-              var column = 0;
-              line = line.replaceFirstMapped(RegExp(r'^[ \t]*'), (match) {
-                final prefix = StringBuffer();
-                for (final c in match[0]!.codeUnits) {
-                  final count = c == 9 ? tabWidth - column % tabWidth : 1;
-                  prefix.write(' ' * count);
-                  column += count;
-                }
-                return prefix.toString();
-              });
-            }
+            final line = _expandTabs(source, tabWidth);
             assert(() {
               measurements++;
               return true;
@@ -268,6 +271,10 @@ class _CodeField extends StatelessWidget {
       required this.style,
       required this.layout,
       required this.activeLine,
+      required this.suggestion,
+      required this.onAcceptSuggestion,
+      required this.onDismissSuggestion,
+      required this.viewportWidth,
       this.pythonModel,
       this.inputFormatter,
       required this.onCommand,
@@ -279,6 +286,7 @@ class _CodeField extends StatelessWidget {
       required this.caretOffset,
       required this.indentGuides,
       required this.onChanged,
+      required this.onTypedPast,
       required this.onTap});
 
   final _DocumentRegion region;
@@ -289,6 +297,10 @@ class _CodeField extends StatelessWidget {
   final TextStyle style;
   final _EditorTextLayout layout;
   final ValueListenable<int?> activeLine;
+  final ValueListenable<_ActiveSuggestion?> suggestion;
+  final VoidCallback onAcceptSuggestion;
+  final VoidCallback onDismissSuggestion;
+  final double viewportWidth;
   final List<_IndentGuideSegment> indentGuides;
   final PythonIndentModel? pythonModel;
   final TextInputFormatter? inputFormatter;
@@ -300,6 +312,7 @@ class _CodeField extends StatelessWidget {
   final ScrollController horizontalScrollController;
   final int? Function() caretOffset;
   final ValueChanged<String> onChanged;
+  final VoidCallback onTypedPast;
   final VoidCallback onTap;
 
   @override
@@ -358,7 +371,10 @@ class _CodeField extends StatelessWidget {
         if (options.isEditable && inputFormatter != null) inputFormatter!,
         if (options.isEditable && inputFormatter == null)
           _EditorIndentFormatter(
-              language: controller.language, indentSize: options.indentSize),
+              controller: controller,
+              indentSize: options.indentSize,
+              closesBrackets: options.showSuggestions,
+              onTypedPast: onTypedPast),
         if (inputFormatter == null)
           FilteringTextInputFormatter.deny(RegExp(r'[“”]'),
               replacementString: '"'),
@@ -388,6 +404,11 @@ class _CodeField extends StatelessWidget {
             const SingleActivator(LogicalKeyboardKey.keyZ,
                 meta: true, shift: true): () => onCommand(EditorCommand.redo),
           }, child: textField);
+    // A screen reader reads the code before the suggestion for it. Without this
+    // widget the field would lose the keyboard when they are turned on or off.
+    final withOrder = Semantics(
+        sortKey: options.showSuggestions ? const OrdinalSortKey(0) : null,
+        child: field);
     return _TextLayoutHost(
         layout: layout,
         region: region,
@@ -441,9 +462,21 @@ class _CodeField extends StatelessWidget {
                     style: style,
                     debugOnGeometry: debugOnGuideGeometry,
                     editorFocused: editorFocused,
-                    child: field)
+                    child: withOrder)
               else
-                field,
+                withOrder,
+              if (options.showSuggestions && options.isEditable)
+                _InlineSuggestion(
+                    active: suggestion,
+                    region: region,
+                    controller: controller,
+                    layout: layout,
+                    style: style,
+                    options: options,
+                    tabWidth: controller.indentTabWidth,
+                    viewportWidth: viewportWidth,
+                    onAccept: onAcceptSuggestion,
+                    onDismiss: onDismissSuggestion),
             ]),
           ),
         ));

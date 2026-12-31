@@ -8,10 +8,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phone_ide/controller/custom_text_controller.dart';
+import 'package:phone_ide/editor/bracket_pairs.dart';
 import 'package:phone_ide/editor/editor_options.dart';
 import 'package:phone_ide/editor/python_indentation.dart';
 import 'package:phone_ide/editor/python_analysis_worker.dart';
 import 'package:phone_ide/editor/python_input.dart';
+import 'package:phone_ide/editor/suggestions.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
 import 'package:phone_ide/models/textfield_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +23,7 @@ part 'editor_history.dart';
 part 'editor_indentation.dart';
 part 'editor_input.dart';
 part 'editor_layout.dart';
+part 'editor_suggestion.dart';
 part 'editor_text_layout.dart';
 part 'editor_syntax.dart';
 part 'editor_python.dart';
@@ -106,6 +109,13 @@ class EditorState extends State<Editor> {
   String _lastText = '';
   final _activeLine = ValueNotifier<int?>(null);
   final _editorFocused = ValueNotifier<bool>(false);
+  final _suggestion = ValueNotifier<_ActiveSuggestion?>(null);
+  Timer? _stepTimer;
+
+  /// Whether the cursor moves because a closing bracket or quote was typed.
+  bool _typedPast = false;
+  bool _isSlidingBack = false;
+  double _viewportWidth = double.infinity;
   final _widthCache = _ContentWidthCache();
   @visibleForTesting
   int get debugContentWidthMeasurements => _widthCache.measurements;
@@ -209,10 +219,17 @@ class EditorState extends State<Editor> {
         editableEnd: end));
   }
 
-  void insertText(String text) {
+  void insertText(String text) => _insertText(text);
+
+  /// With [completes], a bracket at the end of [text] brings a closing one.
+  void _insertText(String text, {bool completes = false}) {
     if (!_isPython || !widget.options.isEditable) return;
     if (_deferPythonInput) {
-      _deferPythonCommand(_DeferredPythonOperation.input, inserted: text);
+      _deferPythonCommand(
+          completes
+              ? _DeferredPythonOperation.complete
+              : _DeferredPythonOperation.input,
+          inserted: text);
       return;
     }
     _applyPythonCommand((value, start, end) {
@@ -223,7 +240,10 @@ class EditorState extends State<Editor> {
               TextSelection.collapsed(offset: selection.start + text.length),
           composing: TextRange.empty);
       return _pythonInput.formatEditUpdate(value, next,
-          model: _inputPythonModel, editableStart: start, editableEnd: end);
+          model: _inputPythonModel,
+          editableStart: start,
+          editableEnd: end,
+          completes: completes);
     });
   }
 
@@ -303,6 +323,10 @@ class EditorState extends State<Editor> {
         }
         _updateActiveLine();
         _editorFocused.value = _focusNodes.values.any((node) => node.hasFocus);
+        final shown = _suggestion.value;
+        if (shown != null && !_focusNodes[shown.position]!.hasFocus) {
+          _showSuggestion(null);
+        }
       });
     }
     scrollController.addListener(_syncGutter);
@@ -317,6 +341,8 @@ class EditorState extends State<Editor> {
           widget.options.regionOptions != null);
     });
   }
+
+  void _rebuild() => setState(() {});
 
   @override
   void didUpdateWidget(Editor oldWidget) {
@@ -333,6 +359,11 @@ class EditorState extends State<Editor> {
             oldWidget.options.regionOptions?.end) {
       isLoading = true;
       _initializeEditor();
+    }
+    if (widget.defaultLanguage != oldWidget.defaultLanguage ||
+        !widget.options.showSuggestions ||
+        !widget.options.isEditable) {
+      _showSuggestion(null, notify: false);
     }
     _applySyntaxTheme();
   }
@@ -392,8 +423,12 @@ class EditorState extends State<Editor> {
     if (isLoading) return;
     if (!textChanged && previous.selection != controller.selection) {
       _breakUndoGroup();
+      _showSuggestion(null, changed: position);
+      if (_typedPast) _showStepLater(position);
     }
+    _typedPast = false;
     if (textChanged) {
+      _suggest(position, changed: position);
       if (!_performingHistory && _isPython && previous.composing.isCollapsed) {
         _recordUndo(position, previous, current: controller.value);
       }
@@ -448,6 +483,8 @@ class EditorState extends State<Editor> {
     }
     _activeLine.dispose();
     _editorFocused.dispose();
+    _stepTimer?.cancel();
+    _suggestion.dispose();
     scrollController.dispose();
     horizontalController.dispose();
     linebarController.dispose();
@@ -524,6 +561,7 @@ class EditorState extends State<Editor> {
     _activePosition = RegionPosition.inner;
     _lastText = _sourceText;
     _applySyntaxTheme();
+    _showSuggestion(null);
     setState(() => isLoading = false);
     _updateActiveLine();
     var initialScrollApplied = false;
@@ -681,7 +719,10 @@ class EditorState extends State<Editor> {
       color: widget.options.textColor,
       letterSpacing: 0,
       wordSpacing: 0,
-      fontWeight: FontWeight.w400,
+      // The field makes its text bold, too. It has to be measured like that.
+      fontWeight: MediaQuery.boldTextOf(context)
+          ? FontWeight.bold
+          : FontWeight.w400,
     ));
     // Use the same resolved typography for text, gutters and guides. Prevent
     // TextField from merging another font/fallback after measuring whitespace.
@@ -749,6 +790,10 @@ class EditorState extends State<Editor> {
           child: LayoutBuilder(builder: (context, constraints) {
             final viewportWidth =
                 constraints.maxWidth - (options.showLinebar ? gutterWidth : 0);
+            if (_viewportWidth != viewportWidth) {
+              _viewportWidth = viewportWidth;
+              _revealSuggestion();
+            }
             return AnimatedBuilder(
               animation: _textLayout,
               builder: (context, child) {
@@ -781,7 +826,11 @@ class EditorState extends State<Editor> {
                             style,
                             _textLayout,
                             math.max(
-                                contentWidth, math.max(0.0, viewportWidth)))),
+                                options.showSuggestions
+                                    ? math.max(contentWidth,
+                                        _suggestionWidth(style, scaler))
+                                    : contentWidth,
+                                math.max(0.0, viewportWidth)))),
                   ]),
             );
           }),
@@ -834,6 +883,10 @@ class EditorState extends State<Editor> {
                           style: style,
                           layout: layout,
                           activeLine: _activeLine,
+                          suggestion: _suggestion,
+                          onAcceptSuggestion: _acceptSuggestion,
+                          onDismissSuggestion: () => _showSuggestion(null),
+                          viewportWidth: _viewportWidth,
                           pythonModel: _currentPythonModel,
                           scrollController: scrollController,
                           horizontalScrollController: horizontalController,
@@ -859,6 +912,7 @@ class EditorState extends State<Editor> {
                               text,
                               region.position,
                               widget.options.regionOptions != null),
+                          onTypedPast: () => _typedPast = true,
                           onTap: () {
                             _snapIndentTap(region.position);
                             handleCurrentFocusedTextfieldController(
