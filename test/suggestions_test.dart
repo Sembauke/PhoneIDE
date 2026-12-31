@@ -23,6 +23,31 @@ void main() {
         : found.text.replaceRange(found.caret, found.caret, '^');
   }
 
+  /// The code with `|` where the cursor goes, or an empty string if there is
+  /// nothing to go past.
+  String step(String language, String code) {
+    final offset = code.indexOf('|');
+    final text = code.replaceFirst('|', '');
+    final result = TextMateHighlighterRegistry.instance
+        .highlighterFor(language)!
+        .tokenize(text);
+    final before = text.substring(0, offset).split('\n');
+    final found = stepAt(language, result.lines, result.tokens,
+        before.length - 1, before.last.length);
+    if (found == null) return '';
+    final to = offset + found.past;
+    return text.replaceRange(to, to, '|');
+  }
+
+  /// Each tap leads from one of [states] to the next one.
+  void checkSteps(String language, List<String> states) {
+    test('$language steps: ${states.first}', () {
+      for (var i = 0; i + 1 < states.length; i++) {
+        expect(step(language, states[i]), states[i + 1]);
+      }
+    });
+  }
+
   void check(String language, Map<String, String> cases) {
     for (final MapEntry(:key, :value) in cases.entries) {
       test('$language: $key', () => expect(suggest(language, key), value));
@@ -415,4 +440,125 @@ void main() {
     'h1 { min-width: au|': 'to',
     'h1 { width: au|': 'to',
   });
+
+  // Out of brackets, quotes and tags, one at a time.
+  checkSteps('javascript', [
+    'console.log("Hi|");',
+    'console.log("Hi"|);',
+    'console.log("Hi");|',
+  ]);
+  checkSteps('javascript', ['foo(bar(1|))', 'foo(bar(1)|)', 'foo(bar(1))|']);
+  checkSteps('javascript', ['const a = [1, 2|];', 'const a = [1, 2];|']);
+  checkSteps('javascript', ['const a = { b: 1| };', 'const a = { b: 1 };|']);
+  checkSteps('javascript', [
+    r'foo(`a ${b|}`)',
+    r'foo(`a ${b}|`)',
+    r'foo(`a ${b}`|)',
+    r'foo(`a ${b}`)|',
+  ]);
+  checkSteps(
+      'javascript', ["const a = 'b|';", "const a = 'b'|;", "const a = 'b';|"]);
+  checkSteps('python', ['print("Hi|")', 'print("Hi"|)', 'print("Hi")|']);
+  checkSteps('python', ['a = f"b{c|}"', 'a = f"b{c}|"', 'a = f"b{c}"|']);
+  checkSteps('python', ['a = """b|"""', 'a = """b"""|']);
+  checkSteps('python', ['def a(b|):', 'def a(b):|']);
+  checkSteps('css',
+      ['a { b: calc(1px|); }', 'a { b: calc(1px);| }', 'a { b: calc(1px); }|']);
+  checkSteps('css', ['a[b="c|"]', 'a[b="c"|]', 'a[b="c"]|']);
+  checkSteps('html', [
+    '<p class="a|"></p>',
+    '<p class="a"|></p>',
+    '<p class="a">|</p>',
+  ]);
+  checkSteps('html', [
+    '<li><a href="b">c|</a></li>',
+    '<li><a href="b">c</a>|</li>',
+    '<li><a href="b">c</a></li>|',
+  ]);
+  checkSteps(
+      'html', ['<img src="a|" />', '<img src="a"| />', '<img src="a" />|']);
+  checkSteps('jsx', ['a = <p>{b|}</p>', 'a = <p>{b}|</p>', 'a = <p>{b}</p>|']);
+
+  // To the end of a block, if the next row only closes it.
+  checkSteps('javascript', [
+    'a(() => {\n  b(1|);\n});',
+    'a(() => {\n  b(1);|\n});',
+    'a(() => {\n  b(1);\n});|',
+  ]);
+  checkSteps('javascript', ['a = [\n  1,\n  2|\n];', 'a = [\n  1,\n  2\n];|']);
+  checkSteps('html', [
+    '<ul>\n  <li>a|</li>\n</ul>',
+    '<ul>\n  <li>a</li>|\n</ul>',
+    '<ul>\n  <li>a</li>\n</ul>|',
+  ]);
+  // Rows and blocks that end in several ways.
+  checkSteps('css', ['a { b: red|; }', 'a { b: red;| }', 'a { b: red; }|']);
+  checkSteps('css', ['a { b: calc(50%|); }', 'a { b: calc(50%);| }']);
+  checkSteps('javascript', [
+    'a.forEach((b) => { log(b|); });',
+    'a.forEach((b) => { log(b);| });',
+    'a.forEach((b) => { log(b); }|);',
+    'a.forEach((b) => { log(b); });|',
+  ]);
+  checkSteps(
+      'html', ['<script>\na();|\n</script>', '<script>\na();\n</script>|']);
+  checkSteps('html', [
+    '<style>\na { b: red; }|\n</style>',
+    '<style>\na { b: red; }\n</style>|',
+  ]);
+  checkSteps('html', ['<script>|\n</script>', '']);
+  checkSteps('python', ['a = {\n  "b": 1|\n}', 'a = {\n  "b": 1\n}|']);
+  checkSteps('javascript', ['a = {\n  b: c|\n};', 'a = {\n  b: c\n};|']);
+  checkSteps('javascript', ['if (a) {\n  b|\n}', '']);
+  checkSteps('javascript', ['a = /b|/;', 'a = /b/|;']);
+  checkSteps('javascript', ['a.test(/b|/gi);', 'a.test(/b/gi|);']);
+  checkSteps('typescript', ['type A = B<C|>;', 'type A = B<C>;|']);
+
+  // A value has to follow.
+  checkSteps('javascript', ['log(5 /|);', '']);
+  checkSteps('javascript', ['log(5 %|);', '']);
+  checkSteps('python', ['print(5 //|)', '']);
+  checkSteps('css', ['a { b: calc(10px /|); }', '']);
+  // `}}` is one character in the text of an f-string.
+  checkSteps('python', ['f"{{a|}}"', '']);
+  checkSteps('python', ['f"{{{a|}}}"', 'f"{{{a}|}}"']);
+
+  checkSteps('css', ['a {\n  b: red;|\n}', 'a {\n  b: red;\n}|']);
+
+  for (final (language, code) in [
+    // Nothing is in it yet.
+    ('javascript', 'foo(|)'),
+    ('javascript', 'foo("|")'),
+    ('javascript', 'const a = {|};'),
+    ('html', '<p>|</p>'),
+    ('html', '<p class="|"></p>'),
+    ('html', '<ul>|\n</ul>'),
+    // More has to come.
+    ('javascript', 'foo(1, |)'),
+    ('javascript', 'foo(1,|)'),
+    ('javascript', 'foo(a +|)'),
+    ('javascript', 'foo(a.|)'),
+    ('javascript', 'foo(new|)'),
+    ('javascript', 'foo(a |)'),
+    ('python', 'print(a and|)'),
+    ('html', '<p |></p>'),
+    ('html', '<p class=|></p>'),
+    ('javascript', 'a = {\n  b: 1,|\n}'),
+    ('javascript', '{\n  a = b|\n}'),
+    ('javascript', '{\n  if (a)|\n}'),
+    // It isn't code, or doesn't close anything.
+    ('html', '<p>a (b|) c</p>'),
+    ('html', '<p>(b|)</p>'),
+    ('javascript', '// foo(1|)'),
+    ('javascript', 'foo("a (b|) c")'),
+    ('javascript', 'foo(1|, 2)'),
+    ('javascript', 'foo(1|) + 2'),
+    ('javascript', '{\n  a();|\n\n  b();\n}'),
+    ('javascript', '{\n  a();|\n} else {'),
+    ('javascript', '|)'),
+    ('javascript', 'foo|'),
+  ]) {
+    test('$language nothing to go past: $code',
+        () => expect(step(language, code), ''));
+  }
 }

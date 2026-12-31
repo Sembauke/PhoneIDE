@@ -479,10 +479,7 @@ class _DeferredPythonInput {
       } finally {
         state._performingHistory = false;
       }
-      if (hadSuggestion) {
-        state._showSuggestion(state._findSuggestion(position));
-        state._revealSuggestion();
-      }
+      if (hadSuggestion) state._suggest(position);
       cancel();
       for (final offer in offers) {
         final pasted = _localValue(offer.$2, prefix, suffix);

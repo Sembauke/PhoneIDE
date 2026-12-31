@@ -1097,4 +1097,196 @@ void main() {
       expect(state.inController.text, backspace ? '<p>text "' : '<p>text """');
     });
   }
+
+  const pause = Duration(milliseconds: 500);
+
+  String shown(EditorState state) {
+    final TextEditingValue(:text, :selection) = state.inController.value;
+    return text.replaceRange(
+        selection.extentOffset, selection.extentOffset, '|');
+  }
+
+  for (final (language, states) in [
+    (
+      'javascript',
+      ['console.log("Hi|");', 'console.log("Hi"|);', 'console.log("Hi");|']
+    ),
+    ('python', ['print("Hi|")', 'print("Hi"|)', 'print("Hi")|']),
+    ('html', ['<ul>\n  <li>One|</li>\n</ul>', '<ul>\n  <li>One</li>|\n</ul>']),
+    ('css', ['h1 {\n  color: red;|\n}', 'h1 {\n  color: red;\n}|']),
+  ]) {
+    testWidgets('taps go past what is closed in $language', (tester) async {
+      final state = await open(tester, language, 'a');
+      final saved = <String>[];
+      await typeAt(tester, state, states.first);
+      tester
+          .widget<Editor>(find.byType(Editor))
+          .onTextChange
+          .stream
+          .listen(saved.add);
+      // Not while someone is typing.
+      expect(button, findsNothing);
+      await tester.pump(pause);
+      for (final next in states.skip(1)) {
+        // It adds no code, so there is none to show.
+        expect(suggestion, findsNothing);
+        await tester.tap(button);
+        await tester.pump();
+        expect(shown(state), next);
+      }
+      await tester.pumpAndSettle();
+      expect(saved, isEmpty);
+      expect(tester.testTextInput.isVisible, isTrue);
+    });
+  }
+
+  testWidgets('the button comes when typing stops', (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, 'log("H|")');
+    for (final text in ['Hi', 'Hi ', 'Hi t']) {
+      await tester.pump(pause ~/ 2);
+      tester.testTextInput.updateEditingValue(TextEditingValue(
+          text: 'log("$text")',
+          selection: TextSelection.collapsed(offset: 5 + text.length)));
+      await tester.pump();
+      expect(button, findsNothing);
+    }
+    await tester.pump(pause);
+    expect(button, findsOneWidget);
+    // Moving the cursor is not typing.
+    state.inController.selection = const TextSelection.collapsed(offset: 6);
+    await tester.pump(pause);
+    expect(button, findsNothing);
+  });
+
+  testWidgets('a word goes before the bracket after it', (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, 'const userName = 1;\nlog(us|)');
+    await tester.pump(pause);
+    await tester.tap(button);
+    await tester.pump();
+    expect(shown(state), 'const userName = 1;\nlog(userName|)');
+    // The second tap of a double tap does nothing.
+    expect(button, findsNothing);
+    await tester.pump(pause);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(shown(state), 'const userName = 1;\nlog(userName)|');
+  });
+
+  testWidgets('it stays in the part that can be edited', (tester) async {
+    final state = await open(tester, 'javascript', 'a(() => {\nb\n});',
+        region: EditorRegionOptions(start: 1, end: 3));
+    await typeAt(tester, state, 'b();|');
+    await tester.pump(pause);
+    expect(button, findsNothing);
+  });
+
+  testWidgets('a word that is being composed is kept', (tester) async {
+    final state = await open(tester, 'python', 'a');
+    await typeAt(tester, state, 'print("Hi|")',
+        composing: const TextRange(start: 7, end: 9));
+    await tester.pump(pause);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(shown(state), 'print("Hi"|)');
+    expect(state.inController.value.composing, TextRange.empty);
+  });
+
+  testWidgets('undo is not about where the cursor went', (tester) async {
+    final state = await open(tester, 'python', 'a');
+    await typeAt(tester, state, 'print("Hi|")');
+    await tester.pump(pause);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    state.undo();
+    await tester.pumpAndSettle();
+    expect(state.inController.text, 'a');
+  });
+
+  testWidgets('a screen reader says what is passed', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, 'log(1|);');
+    await tester.pump(pause);
+    expect(find.bySemanticsLabel('Go past );'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('it comes into view after a long line', (tester) async {
+    tester.view.physicalSize = const Size(320, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state,
+        'const button = document.getElementById("submit-button|");');
+    await tester.pump(pause);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(button).right, lessThan(320));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(shown(state),
+        'const button = document.getElementById("submit-button"|);');
+    expect(tester.getRect(button).right, lessThan(320));
+  });
+
+  testWidgets('it stays in view when the closing code is wider',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = await open(tester, 'html', 'a');
+    final closing = List.filled(8, '</section>').join();
+    final opening = List.filled(8, '<section>').join();
+    await typeAt(tester, state, '${opening}Hello|$closing');
+    await tester.pump(pause);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(button).left, greaterThan(0));
+    expect(tester.getRect(button).right, lessThan(320));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(shown(state),
+        '${opening}Hello</section>|${closing.replaceFirst('</section>', '')}');
+  });
+
+  testWidgets('it scrolls to a row below the view', (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state,
+        'if (a) {\n  if (b) {\n${'    c();\n' * 60}    d();|\n  }\n}\n${'e();\n' * 9}');
+    await tester.pump(pause);
+    await tester.pumpAndSettle();
+    final height =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      final render = tester
+          .state<EditableTextState>(find.byType(EditableText))
+          .renderEditable;
+      final caret = render
+          .getLocalRectForCaret(state.inController.selection.extent)
+          .shift(render.localToGlobal(Offset.zero));
+      expect(caret.bottom, lessThanOrEqualTo(height + .1));
+    }
+    expect(shown(state), contains('\n}|\n'));
+  });
+
+  testWidgets('it also comes when the keyboard finishes a word',
+      (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, 'log("Hi|");',
+        composing: const TextRange(start: 5, end: 7));
+    await tester.pump(const Duration(milliseconds: 100));
+    tester.testTextInput.updateEditingValue(
+        state.inController.value.copyWith(composing: TextRange.empty));
+    await tester.pump(pause);
+    expect(button, findsOneWidget);
+  });
+
+  testWidgets('no button without suggestions', (tester) async {
+    final state = await open(tester, 'javascript', 'a', show: false);
+    await typeAt(tester, state, 'log(1|);');
+    await tester.pump(pause);
+    expect(button, findsNothing);
+  });
 }

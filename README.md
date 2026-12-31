@@ -110,9 +110,14 @@ With `showSuggestions: true`, the editor shows how the word at the cursor could 
 on, faintly in the code itself and with a small button after it. A tap on either
 completes the word. It suggests names from the open document first, then common
 words of the language, and closing tags. It also adds a dot or brackets where
-those always follow, and typing the added `)` goes past it. It takes the button's color from
-`cursorColor`; `suggestionColor` sets that of the text. `suggestionLabel` sets what a screen reader says
-for it, to translate it.
+those always follow, and typing the added `)` goes past it.
+
+When typing stops right before code that closes something, the same button takes the
+cursor past it, one step for each tap: out of a quote, a bracket or a tag, and to the
+end of a block if the next row only closes it. It adds no code.
+
+The button takes its color from `cursorColor`; `suggestionColor` sets that of the text.
+`suggestionLabel` and `stepLabel` set what a screen reader says for it, to translate it.
 
 Indentation guides are enabled by default; set `showIndentGuides: false` to hide
 them. `indentSize` must be positive and defaults to 4. Each complete level of

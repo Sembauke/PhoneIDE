@@ -9,11 +9,20 @@ import '../highlighting/engine/tokenizer.dart';
 import 'suggestion_words.dart';
 
 part 'suggestion_punctuation.dart';
+part 'suggestion_steps.dart';
 
 class Suggestion {
   const Suggestion(this.text, {int? caret, String? word})
       : caret = caret ?? text.length,
-        word = word ?? text;
+        word = word ?? text,
+        past = 0;
+
+  /// Adds nothing, but takes the cursor past [code].
+  Suggestion.past(String code)
+      : text = '',
+        caret = 0,
+        word = code.trim(),
+        past = code.length;
 
   /// What to add at the cursor.
   final String text;
@@ -21,8 +30,12 @@ class Suggestion {
   /// Where in [text] the cursor goes: before a closing tag, for example.
   final int caret;
 
-  /// The whole word, with what was typed of it already.
+  /// The whole word, with what was typed of it already, or the code that the
+  /// cursor goes past.
   final String word;
+
+  /// How much of the code after the cursor it goes past.
+  final int past;
 }
 
 enum _Language { html, css, javascript, python }
@@ -76,12 +89,22 @@ const _least = 2;
 /// guess. [tokens] are what the highlighter found in each of [lines], for a
 /// document in [language].
 Suggestion? suggestAt(String language, List<String> lines,
+        List<List<Token>> tokens, int line, int column) =>
+    _suggesterFor(language, lines, tokens, line, column)?.suggest();
+
+/// Suggests to go past the code that closes something at [column] of [line],
+/// or null if there is none. See [suggestAt].
+Suggestion? stepAt(String language, List<String> lines,
+        List<List<Token>> tokens, int line, int column) =>
+    _suggesterFor(language, lines, tokens, line, column)?.step();
+
+_Suggester? _suggesterFor(String language, List<String> lines,
     List<List<Token>> tokens, int line, int column) {
   final name = LanguageRegistry.canonicalizeLanguage(language);
   final main = _languages[name];
   if (main == null) return null;
   final isTypeScript = name == 'typescript' || name == 'tsx';
-  return _Suggester(main, isTypeScript, lines, tokens, line, column).suggest();
+  return _Suggester(main, isTypeScript, lines, tokens, line, column);
 }
 
 const _languages = {

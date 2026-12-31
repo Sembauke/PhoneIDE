@@ -110,6 +110,7 @@ class EditorState extends State<Editor> {
   final _activeLine = ValueNotifier<int?>(null);
   final _editorFocused = ValueNotifier<bool>(false);
   final _suggestion = ValueNotifier<_ActiveSuggestion?>(null);
+  Timer? _stepTimer;
   bool _isSlidingBack = false;
   double _viewportWidth = double.infinity;
   final _widthCache = _ContentWidthCache();
@@ -422,8 +423,7 @@ class EditorState extends State<Editor> {
       _showSuggestion(null, changed: position);
     }
     if (textChanged) {
-      _showSuggestion(_findSuggestion(position), changed: position);
-      _revealSuggestion();
+      _suggest(position, changed: position);
       if (!_performingHistory && _isPython && previous.composing.isCollapsed) {
         _recordUndo(position, previous, current: controller.value);
       }
@@ -478,6 +478,7 @@ class EditorState extends State<Editor> {
     }
     _activeLine.dispose();
     _editorFocused.dispose();
+    _stepTimer?.cancel();
     _suggestion.dispose();
     scrollController.dispose();
     horizontalController.dispose();

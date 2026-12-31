@@ -6,10 +6,46 @@ class _ActiveSuggestion {
   final RegionPosition position;
   final int offset;
   final Suggestion suggestion;
+
+  /// Whether it only moves the cursor.
+  bool get isStep => suggestion.past > 0;
 }
 
+/// How long typing has to stop before the button that goes past closing code
+/// comes. It would be there all the time otherwise.
+const _stepDelay = Duration(milliseconds: 500);
+
 extension _EditorSuggestions on EditorState {
-  _ActiveSuggestion? _findSuggestion(RegionPosition position) {
+  /// Shows how the code can go on after a change at [position].
+  void _suggest(RegionPosition position, {RegionPosition? changed}) {
+    _showSuggestion(_findSuggestion(position), changed: changed);
+    _revealSuggestion();
+    if (_suggestion.value == null) _showStepLater(position);
+  }
+
+  void _showStepLater(RegionPosition position) {
+    if (!widget.options.showSuggestions) return;
+    final value = _controller(position).value;
+    _stepTimer = Timer(_stepDelay, () {
+      final now = _controller(position).value;
+      // Keyboards also finish a word without changing it.
+      if (mounted &&
+          now.text == value.text &&
+          now.selection == value.selection) {
+        _showStep(position);
+      }
+    });
+  }
+
+  void _showStep(RegionPosition position) {
+    _showSuggestion(_findSuggestion(position, isStep: true));
+    // The text is the same, but the code may have to be wider for the button.
+    _rebuild();
+    _revealSuggestion();
+  }
+
+  _ActiveSuggestion? _findSuggestion(RegionPosition position,
+      {bool isStep = false}) {
     final controller = _controller(position);
     final offset = controller.selection.extentOffset;
     if (!widget.options.showSuggestions ||
@@ -25,13 +61,15 @@ extension _EditorSuggestions on EditorState {
     if (code == null) return null;
     final before = controller.text.substring(0, offset);
     final row = '\n'.allMatches(before).length;
-    final suggestion = suggestAt(
+    final suggestion = (isStep ? stepAt : suggestAt)(
         widget.defaultLanguage,
         code.lines,
         code.tokens,
         code.firstLine + row,
         offset - (before.lastIndexOf('\n') + 1));
-    return suggestion == null
+    // The code below can be in a part that can't be edited.
+    return suggestion == null ||
+            offset + suggestion.past > controller.text.length
         ? null
         : _ActiveSuggestion(position, offset, suggestion);
   }
@@ -40,11 +78,12 @@ extension _EditorSuggestions on EditorState {
   /// that [changed] are being rebuilt already.
   void _showSuggestion(_ActiveSuggestion? next,
       {bool notify = true, RegionPosition? changed}) {
+    _stepTimer?.cancel();
     if (next == null && _suggestion.value == null) return;
     _suggestion.value = next;
     for (final position in RegionPosition.values) {
       _controller(position).hideRestOfLine(
-          next?.position == position ? next!.offset : null,
+          next?.position == position && !next!.isStep ? next.offset : null,
           notify: notify && position != changed);
     }
   }
@@ -60,6 +99,17 @@ extension _EditorSuggestions on EditorState {
       return;
     }
     _activePosition = active.position;
+    if (active.isStep) {
+      controller.value = controller.value.copyWith(
+          selection:
+              TextSelection.collapsed(offset: active.offset + suggestion.past),
+          composing: TextRange.empty);
+      _revealCaretSideways();
+      _revealCaretRow();
+      // The next one is at the same place, so more taps go further.
+      _showStep(active.position);
+      return;
+    }
     if (_isPython) {
       // A command is ignored while the keyboard is still composing a word.
       if (controller.value.composing.isValid) controller.clearComposing();
@@ -79,6 +129,31 @@ extension _EditorSuggestions on EditorState {
       });
     }
     _showSuggestion(null);
+    _showStepLater(active.position);
+  }
+
+  /// Scrolls to the row of the cursor, which can be below the view.
+  void _revealCaretRow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final controller = _controller(_activePosition);
+      final render = _textLayout.region(_activePosition)?.render;
+      if (render == null ||
+          !render.attached ||
+          !scrollController.hasClients ||
+          !controller.selection.isValid) {
+        return;
+      }
+      final scroll = scrollController.position;
+      final view = scroll.context.storageContext.findRenderObject();
+      final caret = render.getLocalRectForCaret(controller.selection.extent);
+      final top = render.localToGlobal(caret.topLeft, ancestor: view).dy;
+      final below = top + caret.height - scroll.viewportDimension;
+      final move = below > 0 ? below : math.min(top, 0.0);
+      if (move == 0) return;
+      scrollController
+          .jumpTo((scroll.pixels + move).clamp(0.0, scroll.maxScrollExtent));
+    });
   }
 
   int? get _tabWidth => _isPython ? _pythonOptions.effectiveTabWidth : null;
@@ -99,14 +174,9 @@ extension _EditorSuggestions on EditorState {
             horizontalController.position.pixels <= 0)) {
       return 0;
     }
-    final place = _SuggestionPlace.measure(
-        text,
-        offset,
-        active?.suggestion.text ?? '',
-        style,
-        scaler,
-        _tabWidth,
-        _viewportWidth);
+    final place = _SuggestionPlace.measure(text, offset,
+        active?.suggestion.text ?? '', style, scaler, _tabWidth, _viewportWidth,
+        isStep: active?.isStep ?? false);
     final width = place.left + place.width + _contentPadding + _caretClearance;
     return active == null ? _slideBack(width, text, style, scaler) : width;
   }
@@ -165,7 +235,8 @@ extension _EditorSuggestions on EditorState {
           _style(context),
           MediaQuery.textScalerOf(context),
           _tabWidth,
-          _viewportWidth);
+          _viewportWidth,
+          isStep: active.isStep);
       final scroll = horizontalController.position;
       final isReversed = axisDirectionIsReversed(scroll.axisDirection);
       final pixels =
@@ -225,16 +296,18 @@ String _restOfLine(String text, int offset) {
 /// Where a suggestion goes in the code, without the padding above it.
 class _SuggestionPlace {
   const _SuggestionPlace(
-      this.left, this.wordWidth, this.restWidth, this.buttonSize);
+      this.left, this.wordWidth, this.restWidth, this.buttonSize,
+      {this.coversCode = false});
 
   factory _SuggestionPlace.measure(String text, int offset, String suggestion,
-      TextStyle style, TextScaler scaler, int? tabWidth, double viewport) {
+      TextStyle style, TextScaler scaler, int? tabWidth, double viewport,
+      {bool isStep = false}) {
     double widthOf(String text) => _measureText(text, style, scaler,
         StrutStyle.fromTextStyle(style, forceStrutHeight: true));
     final height =
         math.min(scaler.scale(style.fontSize!) * style.height!, _largestLine);
     final button = Size(height * 1.35, height - 2);
-    // The button always fits, however long the suggestion is.
+    // The button always fits, however long the code after the cursor is.
     final most = viewport -
         codeBefore -
         gap -
@@ -243,14 +316,17 @@ class _SuggestionPlace {
         _caretClearance;
     // Rather a part of the suggestion than a part of the code.
     final rest = widthOf(_restOfLine(text, offset)).ceilToDouble();
+    final left = _contentPadding +
+        widthOf(_expandTabs(_lineBefore(text, offset), tabWidth));
+    if (isStep) {
+      return _SuggestionPlace(
+          left, 0, math.min(rest, math.max(most, 0)), button,
+          coversCode: rest > most);
+    }
     final word = math.min(
         widthOf(suggestion).ceilToDouble(), math.max(most - rest, _leastWord));
     return _SuggestionPlace(
-        _contentPadding +
-            widthOf(_expandTabs(_lineBefore(text, offset), tabWidth)),
-        word,
-        math.min(rest, math.max(most - word, 0)),
-        button);
+        left, word, math.min(rest, math.max(most - word, 0)), button);
   }
 
   /// How much of the code before the cursor stays in view.
@@ -263,6 +339,9 @@ class _SuggestionPlace {
   final double wordWidth;
   final double restWidth;
   final Size buttonSize;
+
+  /// Whether the closing code is too wide to have the button after it.
+  final bool coversCode;
   double get width => wordWidth + restWidth + gap + buttonSize.width;
 }
 
@@ -362,7 +441,8 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
         widget.style,
         scaler,
         widget.tabWidth,
-        widget.viewportWidth);
+        widget.viewportWidth,
+        isStep: active.isStep);
     // Until the text that was just typed has been laid out, its measured
     // width is as good. Without it the suggestion would blink.
     final render = widget.layout.region(active.position)?.render;
@@ -381,7 +461,8 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
     final target = _targetAround(button, line, row, scaler);
     final color = options.cursorColor ?? options.textColor;
     final word = active.suggestion.word;
-    void accept() => _accept(code.expandToInclude(target));
+    void accept() =>
+        _accept(active.isStep ? target : code.expandToInclude(target));
 
     Widget codeAt(Rect rect, String key, List<TextSpan> spans) =>
         Positioned.fromRect(
@@ -404,20 +485,21 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
         );
 
     return [
-      codeAt(code, 'phone-ide-suggestion-text', [
-        TextSpan(
-            text: active.suggestion.text,
-            style: TextStyle(
-                color: options.suggestionColor ??
-                    options.textColor.withValues(alpha: .5))),
-      ]),
+      if (!active.isStep)
+        codeAt(code, 'phone-ide-suggestion-text', [
+          TextSpan(
+              text: active.suggestion.text,
+              style: TextStyle(
+                  color: options.suggestionColor ??
+                      options.textColor.withValues(alpha: .5))),
+        ]),
       // The code after the cursor moves over to make room.
-      if (place.restWidth > 0)
+      if (!active.isStep && place.restWidth > 0)
         codeAt(
             Rect.fromLTWH(code.right, line.top, place.restWidth, line.height),
             'phone-ide-suggestion-rest',
             widget.controller.restOfLine(active.offset)),
-      if (place.restWidth > 0 && render != null)
+      if (!active.isStep && place.restWidth > 0 && render != null)
         Positioned.fromRect(
           rect:
               Rect.fromLTWH(code.right, line.top, place.restWidth, line.height),
@@ -433,23 +515,37 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
             },
           ),
         ),
+      if (place.coversCode)
+        Positioned.fromRect(
+            rect: Rect.fromLTWH(button.left - _SuggestionPlace.gap, line.top,
+                widget.viewportWidth, line.height),
+            child: IgnorePointer(
+                child: ColoredBox(
+                    color: (widget.region.position == RegionPosition.inner
+                            ? options.regionOptions?.color
+                            : null) ??
+                        options.backgroundColor))),
       Positioned.fromRect(
           rect: button,
           child: IgnorePointer(child: _SuggestionButton(color: color))),
       // The field below gets what isn't a tap, such as a long press.
-      Positioned.fromRect(
-        rect: code,
-        child: _SuggestionTap(
-            key: const ValueKey('phone-ide-suggestion'), onTap: accept),
-      ),
+      if (!active.isStep)
+        Positioned.fromRect(
+          rect: code,
+          child: _SuggestionTap(
+              key: const ValueKey('phone-ide-suggestion'), onTap: accept),
+        ),
       Positioned.fromRect(
         rect: target,
         child: Semantics(
           container: true,
           button: true,
-          liveRegion: true,
+          // It would be read out after every pause.
+          liveRegion: !active.isStep,
           sortKey: const OrdinalSortKey(1),
-          label: options.suggestionLabel?.call(word) ?? 'Complete $word',
+          label: active.isStep
+              ? options.stepLabel?.call(word) ?? 'Go past $word'
+              : options.suggestionLabel?.call(word) ?? 'Complete $word',
           onTap: accept,
           child: _SuggestionTap(
               key: const ValueKey('phone-ide-suggestion-button'),

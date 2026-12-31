@@ -37,6 +37,7 @@ class EditorOptions {
     this.showSuggestions = false,
     this.suggestionColor,
     this.suggestionLabel,
+    this.stepLabel,
     this.fontFamily,
   }) {
     if (!fontSize.isFinite || fontSize <= 0) {
@@ -108,6 +109,10 @@ class EditorOptions {
   /// What a screen reader says for the button that completes a word. Null
   /// uses 'Complete' and the word.
   final String Function(String word)? suggestionLabel;
+
+  /// What a screen reader says for the button that takes the cursor past
+  /// closing code, such as a bracket. Null uses 'Go past' and the code.
+  final String Function(String code)? stepLabel;
   final bool showLinebar;
   final String? fontFamily;
   EditorOptions copyWith({
@@ -138,6 +143,7 @@ class EditorOptions {
     bool? showSuggestions,
     Object? suggestionColor = _unchanged,
     Object? suggestionLabel = _unchanged,
+    Object? stepLabel = _unchanged,
     bool? showLinebar,
     Object? fontFamily = _unchanged,
   }) =>
@@ -194,6 +200,9 @@ class EditorOptions {
         suggestionLabel: identical(suggestionLabel, _unchanged)
             ? this.suggestionLabel
             : suggestionLabel as String Function(String word)?,
+        stepLabel: identical(stepLabel, _unchanged)
+            ? this.stepLabel
+            : stepLabel as String Function(String code)?,
         showLinebar: showLinebar ?? this.showLinebar,
         fontFamily: identical(fontFamily, _unchanged)
             ? this.fontFamily
@@ -230,6 +239,7 @@ class EditorOptions {
       showSuggestions == other.showSuggestions &&
       suggestionColor == other.suggestionColor &&
       suggestionLabel == other.suggestionLabel &&
+      stepLabel == other.stepLabel &&
       showLinebar == other.showLinebar &&
       fontFamily == other.fontFamily;
 
@@ -262,6 +272,7 @@ class EditorOptions {
         showSuggestions,
         suggestionColor,
         suggestionLabel,
+        stepLabel,
         showLinebar,
         fontFamily,
       ]);
