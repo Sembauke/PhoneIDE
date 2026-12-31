@@ -1,15 +1,10 @@
 part of 'editor.dart';
 
-final _pythonBlock = RegExp(
-    r'^(?:(?:async\s+)?(?:def|for|with)|class|if|elif|else|while|try|except|finally|match|case)\b');
-
-// Basic block-opening detection for Enter. Scan once, retaining quote/comment
-// state between rows; indices are zero-based.
+// Basic block-opening detection for Enter outside Python. Scan once, retaining
+// quote/comment state between rows; indices are zero-based.
 Set<int> _blockOpeningLines(String text, String language) {
-  final normalized = language.toLowerCase();
-  final python = normalized == 'python' || normalized == 'py';
-  if (!python &&
-      !const {'javascript', 'js', 'css', 'json'}.contains(normalized)) {
+  if (!const {'javascript', 'js', 'css', 'json'}
+      .contains(language.toLowerCase())) {
     return const {};
   }
 
@@ -24,10 +19,7 @@ Set<int> _blockOpeningLines(String text, String language) {
   void recordLine() {
     if (quote.isNotEmpty || blockComment) return;
     final code = line.toString().trim();
-    if (code.endsWith('{') ||
-        code.endsWith('[') ||
-        code.endsWith('(') ||
-        (python && code.endsWith(':') && _pythonBlock.hasMatch(code))) {
+    if (code.endsWith('{') || code.endsWith('[') || code.endsWith('(')) {
       openings.add(row);
     }
   }
@@ -39,7 +31,7 @@ Set<int> _blockOpeningLines(String text, String language) {
       line.clear();
       row++;
       lineComment = false;
-      if (quote.length == 1 && quote != '`' && !escaped) quote = '';
+      if (quote != '`' && !escaped) quote = '';
       escaped = false;
       continue;
     }
@@ -56,26 +48,19 @@ Set<int> _blockOpeningLines(String text, String language) {
         escaped = false;
       } else if (character == '\\') {
         escaped = true;
-      } else if (text.startsWith(quote, index)) {
-        index += quote.length - 1;
+      } else if (character == quote) {
         quote = '';
       }
       continue;
     }
-    if ((python && character == '#') ||
-        (!python && text.startsWith('//', index))) {
+    if (text.startsWith('//', index)) {
       lineComment = true;
-    } else if (!python && text.startsWith('/*', index)) {
+    } else if (text.startsWith('/*', index)) {
       blockComment = true;
       index++;
       line.write(' ');
-    } else if (character == '"' ||
-        character == "'" ||
-        (!python && character == '`')) {
-      quote = python && text.startsWith(character * 3, index)
-          ? character * 3
-          : character;
-      index += quote.length - 1;
+    } else if (character == '"' || character == "'" || character == '`') {
+      quote = character;
       line.write(' ');
     } else {
       line.write(character);
