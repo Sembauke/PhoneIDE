@@ -398,4 +398,21 @@ void main() {
     'class Book:\n    title = "x"\nbook = Book()\nprint(book.ti|)': 'tle',
     'if type(x) in (int, flo|)': 'at',
   });
+
+  // Only values that fit the property.
+  check('css', {
+    'h1 { align-items: space-|': '',
+    'h1 { align-self: space-|': '',
+    'h1 { align-items: flex-st|': 'art',
+    'h1 { justify-content: space-b|': 'etween',
+    'h1 { align-content: space-a|': 'round',
+    'h1 { color: linear-|': '',
+    'h1 { background-color: linear-|': '',
+    'h1 { border-color: linear-|': '',
+    'h1 { background: linear-|': 'gradient',
+    'h1 { max-width: au|': '',
+    'h1 { max-width: fit-|': 'content',
+    'h1 { min-width: au|': 'to',
+    'h1 { width: au|': 'to',
+  });
 }

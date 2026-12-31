@@ -272,22 +272,25 @@ const cssProperties = [
 ];
 
 const _alignments = [
-  'center', 'space-between', 'space-around', 'space-evenly', 'flex-start', //
-  'flex-end', 'stretch', 'start', 'end',
+  'center', 'flex-start', 'flex-end', 'stretch', 'start', 'end', //
+];
+const _distributions = [
+  'center', 'space-between', 'space-around', 'space-evenly', //
+  'flex-start', 'flex-end', 'stretch', 'start', 'end',
 ];
 const _colors = [
   'black', 'white', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', //
   'gray', 'pink', 'brown', 'transparent', 'lightblue', 'lightgray', 'darkblue',
   'navy', 'teal', 'crimson', 'tomato', 'gold', 'silver', 'coral', 'salmon',
-  'whitesmoke', 'linear-gradient',
+  'whitesmoke',
 ];
-const _sizes = ['auto', 'fit-content', 'max-content', 'min-content', 'calc'];
+const _sizes = ['fit-content', 'max-content', 'min-content', 'calc'];
 const _borderStyles = ['solid', 'dashed', 'dotted', 'none', 'double'];
 
 const cssValues = {
   'color': _colors,
   'background-color': _colors,
-  'background': _colors,
+  'background': [..._colors, 'linear-gradient'],
   'border': [..._borderStyles, ..._colors],
   'border-color': _colors,
   'border-style': _borderStyles,
@@ -295,9 +298,9 @@ const cssValues = {
     'flex', 'grid', 'block', 'inline-block', 'none', 'inline', //
     'inline-flex', 'inline-grid',
   ],
-  'justify-content': _alignments,
+  'justify-content': _distributions,
   'align-items': _alignments,
-  'align-content': _alignments,
+  'align-content': _distributions,
   'align-self': _alignments,
   'position': ['relative', 'absolute', 'fixed', 'sticky', 'static'],
   'flex-direction': ['column', 'row', 'column-reverse', 'row-reverse'],
@@ -318,13 +321,13 @@ const cssValues = {
   'transform': ['translate', 'rotate', 'scale', 'translateX', 'translateY'],
   'list-style-type': ['none', 'square', 'circle', 'decimal'],
   'white-space': ['nowrap', 'pre', 'normal', 'pre-wrap'],
-  'width': _sizes,
-  'height': _sizes,
+  'width': ['auto', ..._sizes],
+  'height': ['auto', ..._sizes],
   'max-width': _sizes,
   'max-height': _sizes,
-  'min-width': _sizes,
-  'min-height': _sizes,
-  'flex-basis': _sizes,
+  'min-width': ['auto', ..._sizes],
+  'min-height': ['auto', ..._sizes],
+  'flex-basis': ['auto', ..._sizes],
   'margin': ['auto'],
   'margin-top': ['auto'],
   'margin-bottom': ['auto'],
