@@ -273,6 +273,7 @@ class _CodeField extends StatelessWidget {
       required this.activeLine,
       required this.suggestion,
       required this.onAcceptSuggestion,
+      required this.onDismissSuggestion,
       required this.viewportWidth,
       this.pythonModel,
       this.inputFormatter,
@@ -297,6 +298,7 @@ class _CodeField extends StatelessWidget {
   final ValueListenable<int?> activeLine;
   final ValueListenable<_ActiveSuggestion?> suggestion;
   final VoidCallback onAcceptSuggestion;
+  final VoidCallback onDismissSuggestion;
   final double viewportWidth;
   final List<_IndentGuideSegment> indentGuides;
   final PythonIndentModel? pythonModel;
@@ -470,7 +472,8 @@ class _CodeField extends StatelessWidget {
                     options: options,
                     tabWidth: controller.indentTabWidth,
                     viewportWidth: viewportWidth,
-                    onAccept: onAcceptSuggestion),
+                    onAccept: onAcceptSuggestion,
+                    onDismiss: onDismissSuggestion),
             ]),
           ),
         ));

@@ -879,6 +879,7 @@ class EditorState extends State<Editor> {
                           activeLine: _activeLine,
                           suggestion: _suggestion,
                           onAcceptSuggestion: _acceptSuggestion,
+                          onDismissSuggestion: () => _showSuggestion(null),
                           viewportWidth: _viewportWidth,
                           pythonModel: _currentPythonModel,
                           scrollController: scrollController,

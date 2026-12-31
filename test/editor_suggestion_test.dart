@@ -689,6 +689,96 @@ void main() {
     expect(suggestion, findsNothing);
   });
 
+  for (final (width, name) in [
+    (390.0, 'userName'),
+    (320.0, 'averageTemperatureOfTheRoom'),
+  ]) {
+    testWidgets('a tap on shifted code uses its displayed position at $width',
+        (tester) async {
+      useScreen(tester, Size(width, 844));
+      final prefix = 'const $name = "Ada";\n';
+      final before = '${prefix}console.log(${name.substring(0, 2)}';
+      final state = await open(tester, 'javascript', prefix);
+      for (final index in [0, 1, 2]) {
+        await type(tester, state, prefix);
+        await typeAt(tester, state, '$before|);');
+        final moved = tester.getRect(rest);
+        await tester.tapAt(Offset(
+            moved.left + moved.width * index / 2 + (index == 2 ? -1 : 1),
+            moved.center.dy));
+        await tester.pumpAndSettle();
+        expect(state.inController.text, '$before);');
+        expect(state.inController.selection.isCollapsed, isTrue);
+        expect(
+            state.inController.selection.extentOffset, before.length + index);
+        expect(suggestion, findsNothing);
+      }
+    }, variant: TargetPlatformVariant.mobile());
+  }
+
+  testWidgets('a long press on shifted code still reaches the field',
+      (tester) async {
+    final state = await open(tester, 'javascript', js);
+    await typeAt(tester, state, '${js}alert(us|);');
+    await tester.longPressAt(tester.getCenter(rest));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, '${js}alert(us);');
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+    expect(suggestion, findsNothing);
+  });
+
+  testWidgets('a long press can drag a selection from shifted code',
+      (tester) async {
+    final state = await open(tester, 'javascript', js);
+    await typeAt(tester, state, '${js}alert(us|);');
+    final field = editableOf(tester, state.inController);
+    final destination = field.localToGlobal(field
+        .getLocalRectForCaret(const TextPosition(offset: js.length))
+        .center);
+    final drag = await tester.startGesture(tester.getCenter(rest));
+    await tester.pump(const Duration(milliseconds: 600));
+    await drag.moveTo(destination);
+    await tester.pump(const Duration(milliseconds: 100));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(state.inController.text, '${js}alert(us);');
+    expect(state.inController.selection.isCollapsed, isFalse);
+    expect(state.inController.selection.start, js.length);
+    expect(suggestion, findsNothing);
+  });
+
+  testWidgets('a touch drag from shifted code still scrolls', (tester) async {
+    useScreen(tester, const Size(390, 844));
+    final prefix = '$js${'let a = 1;\n' * 8}';
+    final code = '${prefix}alert(us|);\n${'let b = 2;\n' * 100}';
+    final state = await open(tester, 'javascript', prefix);
+    await typeAt(tester, state, code);
+    final before = state.scrollController.offset;
+    await tester.dragFrom(tester.getCenter(rest), const Offset(0, -150));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, code.replaceFirst('|', ''));
+    expect(state.scrollController.offset, greaterThan(before));
+  });
+
+  testWidgets('dragging from shifted code still selects text', (tester) async {
+    final state = await open(tester, 'javascript', js);
+    await typeAt(tester, state, '${js}alert(us|);');
+    final field = editableOf(tester, state.inController);
+    final destination = field.localToGlobal(field
+        .getLocalRectForCaret(const TextPosition(offset: js.length))
+        .center);
+    final drag = await tester.startGesture(tester.getCenter(rest),
+        kind: PointerDeviceKind.mouse);
+    await drag.moveTo(destination);
+    await tester.pump(const Duration(milliseconds: 100));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(state.inController.text, '${js}alert(us);');
+    expect(state.inController.selection.isCollapsed, isFalse);
+    expect(state.inController.selection.start, js.length);
+    expect(suggestion, findsNothing);
+  }, variant: TargetPlatformVariant.desktop());
+
   testWidgets('it stays when a large document has been formatted',
       (tester) async {
     final code = 'user_name = 1\n${'x = 1\n' * 14000}';

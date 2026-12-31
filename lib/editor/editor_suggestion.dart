@@ -278,7 +278,8 @@ class _InlineSuggestion extends StatefulWidget {
       required this.options,
       required this.tabWidth,
       required this.viewportWidth,
-      required this.onAccept});
+      required this.onAccept,
+      required this.onDismiss});
   final ValueListenable<_ActiveSuggestion?> active;
   final _DocumentRegion region;
   final TextEditingControllerIDE controller;
@@ -288,6 +289,7 @@ class _InlineSuggestion extends StatefulWidget {
   final int? tabWidth;
   final double viewportWidth;
   final VoidCallback onAccept;
+  final VoidCallback onDismiss;
 
   @override
   State<_InlineSuggestion> createState() => _InlineSuggestionState();
@@ -415,6 +417,22 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
             Rect.fromLTWH(code.right, line.top, place.restWidth, line.height),
             'phone-ide-suggestion-rest',
             widget.controller.restOfLine(active.offset)),
+      if (place.restWidth > 0 && render != null)
+        Positioned.fromRect(
+          rect:
+              Rect.fromLTWH(code.right, line.top, place.restWidth, line.height),
+          child: GestureDetector(
+            excludeFromSemantics: true,
+            behavior: HitTestBehavior.translucent,
+            onTapUp: (details) {
+              render.selectPositionAt(
+                  from: details.globalPosition - Offset(place.wordWidth, 0),
+                  cause: SelectionChangedCause.tap);
+              // The preview also goes when the cursor stays where it was.
+              widget.onDismiss();
+            },
+          ),
+        ),
       Positioned.fromRect(
           rect: button,
           child: IgnorePointer(child: _SuggestionButton(color: color))),
