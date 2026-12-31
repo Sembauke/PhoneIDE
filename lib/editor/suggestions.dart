@@ -15,14 +15,21 @@ class Suggestion {
   const Suggestion(this.text, {int? caret, String? word})
       : caret = caret ?? text.length,
         word = word ?? text,
-        past = 0;
+        past = 0,
+        endsTag = false;
+
+  /// Ends a tag that opens an element. [text] starts with the rest of its name.
+  const Suggestion.endTag(this.text, {required this.caret, required this.word})
+      : past = 0,
+        endsTag = true;
 
   /// Adds nothing, but takes the cursor past [code].
   Suggestion.past(String code)
       : text = '',
         caret = 0,
         word = code.trim(),
-        past = code.length;
+        past = code.length,
+        endsTag = false;
 
   /// What to add at the cursor.
   final String text;
@@ -36,6 +43,9 @@ class Suggestion {
 
   /// How much of the code after the cursor it goes past.
   final int past;
+
+  /// Whether it only ends the tag at the cursor.
+  final bool endsTag;
 }
 
 enum _Language { html, css, javascript, python }
@@ -77,6 +87,19 @@ final _pythonLoop = RegExp(r'(?:^|\W)for\s+(?:\w+\s*,\s*)*$');
 final _openingTag = RegExp(r'<([a-zA-Z][\w.-]*)$');
 final _insideTag = RegExp(r'<([a-zA-Z][\w.-]*)\s[^<]*$');
 final _closingTag = RegExp(r'</([\w.-]*)$');
+
+/// What can follow a tag without an end: a closing tag, or the end of an
+/// expression in JSX.
+final _tagCanEnd = RegExp(r'^\s*(?:$|</|[)\]};,:])');
+
+/// A row that can only be a part of the tag above it.
+final _restOfTag =
+    RegExp(r'^\s*(?:/?>|\{\s*\.{3}|[\w:-]+\s*=|[\w:-]+(?:\s+[\w:-]+)*\s*/?>)');
+final _firstWord = RegExp(r'^\s*([\w-]+)');
+
+/// Before the `<` of a comparison, and not of a tag.
+final _compared = RegExp(r'''[\w$)\]"'`](?<!\b(?:return|default))\s*$''');
+final _tagOrComment = RegExp(r'<!--|/\*|<(/?)([a-zA-Z][\w.:-]*)');
 final _attribute = RegExp(r'\s([a-zA-Z-]+)$');
 final _cssProperty = RegExp(r'(?:^|[{;])\s*([\w-]+)$');
 final _cssValue = RegExp(r'^\s*([\w-]+)\s*:', multiLine: true);
@@ -157,13 +180,13 @@ class _Suggester {
 
     switch (language) {
       case _Language.html:
-        return _pick(_openingTag.firstMatch(before)?[1], words: htmlTags);
+        return _suggestTag(_openingTag.firstMatch(before)?[1]);
       case _Language.css:
         return _suggestCss(scopes);
       case _Language.javascript:
         final tag = _openingTag.firstMatch(before)?[1];
-        if (isTag && tag != null) {
-          return _pick(tag, words: htmlTags, names: _typeNames());
+        if (isTag && tag != null && !_isComparison(tag)) {
+          return _suggestTag(tag, names: _typeNames());
         }
         if (_inRegex.hasMatch(before)) return null;
         return _suggestName(language, scopes);
@@ -276,6 +299,126 @@ class _Suggester {
             orLess: true);
   }
 
+  /// Whether the `<` before [name] is a comparison in the `{}` of an element.
+  /// The highlighter can take a tag for one too, before it is finished.
+  bool _isComparison(String name) {
+    final at = before.length - name.length - '<'.length;
+    final scopes = _scopesAt(tokens[line], column - name.length - '<'.length);
+    return _partOf(scopes) != _TagPart.begin &&
+        _compared.hasMatch(before.substring(0, at));
+  }
+
+  /// The rest of the name of a tag or, if that is complete, the end of it.
+  Suggestion? _suggestTag(String? typed, {Iterable<String> names = const []}) {
+    if (typed == null) return null;
+    if (typed == 'p') return _endTag(typed, typed);
+    final found = _pick(typed, words: htmlTags, names: names, orLess: true);
+    if (found == null || found.text.length >= _least) return found;
+    return htmlTags.contains(found.word) ? _endTag(typed, found.word) : null;
+  }
+
+  /// The end of a tag that has no attributes, and the closing tag.
+  Suggestion? _endTag(String typed, String name) {
+    if (htmlTagsWithAttributes.contains(name) ||
+        !_tagCanEnd.hasMatch(after) ||
+        _goesOnBelow()) {
+      return null;
+    }
+    final (:open, last: _) =
+        _tagsUntil(line, column - typed.length - '<'.length);
+    final isInHead = open.lastIndexOf('head') > open.lastIndexOf('body');
+    if (isInHead && !htmlTagsInHead.contains(name)) return null;
+    final rest = name.substring(typed.length);
+    if (htmlVoidTags.contains(name)) {
+      final end = main == _Language.html ? '>' : ' />';
+      return Suggestion.endTag('$rest$end',
+          caret: rest.length + end.length, word: '<$name$end');
+    }
+    final around = open.where((tag) => tag == name).length;
+    final closing = _isClosedBelow(name, around) ? '' : '</$name>';
+    return Suggestion.endTag('$rest>$closing',
+        caret: rest.length + 1, word: '<$name>$closing');
+  }
+
+  /// The next row with code, if there is none after the cursor on this one.
+  String? get _nextRow => after.trim().isNotEmpty
+      ? null
+      : lines.skip(line + 1).where((row) => row.trim().isNotEmpty).firstOrNull;
+
+  /// Whether the tag has its attributes or its end on the next row with code.
+  bool _goesOnBelow() {
+    final next = _nextRow;
+    if (next == null) return false;
+    if (_restOfTag.hasMatch(next)) return true;
+    // An attribute without a value, or one that isn't finished.
+    final word = _firstWord.firstMatch(next)?[1];
+    final attributes = main == _Language.html ? htmlAttributes : jsxAttributes;
+    return word != null &&
+        (htmlFlags.contains(word.toLowerCase()) ||
+            next.trim() == word && attributes.contains(word));
+  }
+
+  /// Whether the code after the cursor closes more elements with this [name]
+  /// than it opens and the ones [around] the cursor. The highlighter can't tell,
+  /// because the next tag is a part of one that has no end.
+  bool _isClosedBelow(String name, int around) {
+    final isHtml = main == _Language.html;
+    final code = [after, ...lines.skip(line + 1)].join('\n');
+    var open = around;
+    var at = 0;
+    int past(String end) {
+      final found = code.indexOf(end, at);
+      return found < 0 ? code.length : found + end.length;
+    }
+
+    while (true) {
+      final found = _tagOrComment.allMatches(code, at).firstOrNull;
+      if (found == null) return false;
+      at = found.end;
+      if (found[2] == null) {
+        if (found[0] == '<!--') {
+          at = past('-->');
+        } else if (!isHtml) {
+          at = past('*/');
+        }
+        continue;
+      }
+      final tag = isHtml ? found[2]!.toLowerCase() : found[2]!;
+      at = _endOfTag(code, at);
+      if (tag == name) {
+        if (found[1] == '/') {
+          if (--open < 0) return true;
+        } else if (code[at - 1] != '/') {
+          open++;
+        }
+      }
+      if (isHtml && found[1] == '' && (tag == 'script' || tag == 'style')) {
+        final end = code.indexOf('</$tag', at);
+        at = end < 0 ? code.length : end;
+      }
+    }
+  }
+
+  /// Where the `>` of a tag is, or where the next one starts if it has none.
+  /// Not one in the value of an attribute.
+  int _endOfTag(String code, int start) {
+    var depth = 0;
+    for (var i = start; i < code.length; i++) {
+      switch (code[i]) {
+        case '"' || "'" || '`':
+          final end = code.indexOf(code[i], i + 1);
+          if (end > 0) i = end;
+        case '{' when main != _Language.html:
+          depth++;
+        case '}' when depth > 0:
+          depth--;
+        case '>' || '<' when depth == 0:
+          return i;
+      }
+    }
+    return code.length;
+  }
+
   Suggestion? _suggestAttribute() {
     final typed = _attribute.firstMatch(' ${before.trimLeft()}')?[1];
     if (typed == null) return null;
@@ -283,17 +426,20 @@ class _Suggester {
     final tag = _insideTag.firstMatch(before)?[1];
     final found = _pick(typed,
         first: isHtml ? htmlAttributesOf[tag] ?? const [] : const [],
-        words: isHtml ? htmlAttributes : jsxAttributes);
-    if (found == null || htmlFlags.contains(found.word.toLowerCase())) {
-      return found;
-    }
-    if (found.word.endsWith('-') || after.trimLeft().startsWith('=')) {
-      return found;
-    }
+        words: isHtml ? htmlAttributes : jsxAttributes,
+        orLess: true);
+    // The name has to be complete, or miss more than a letter.
+    if (found == null || found.text.length == 1) return null;
+    if (!_canHaveValue(found.word)) return found.text.isEmpty ? null : found;
     final isCode = !isHtml && jsxCodeAttribute.hasMatch(found.word);
     return Suggestion('${found.text}${isCode ? '={}' : '=""'}',
         caret: found.text.length + 2, word: found.word);
   }
+
+  bool _canHaveValue(String attribute) =>
+      !attribute.endsWith('-') &&
+      !htmlFlags.contains(attribute.toLowerCase()) &&
+      !(_nextRow ?? after).trimLeft().startsWith('=');
 
   Suggestion? _suggestCss(List<String> scopes) {
     final typed = _cssNameBefore.firstMatch(before)?[0];

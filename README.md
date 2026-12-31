@@ -112,6 +112,10 @@ completes the word. It suggests names from the open document first, then common
 words of the language, and closing tags. It also adds a dot or brackets where
 those always follow, and typing the added `)` goes past it.
 
+After the name of a tag, it offers the end of it and the closing tag, and after the name
+of an attribute `=""`. Someone who wants an attribute first can just type on. Tags that
+need one, such as `img`, only get their name.
+
 When typing stops right before code that closes something, the same button takes the
 cursor past it, one step for each tap: out of a quote, a bracket or a tag, and to the
 end of a block if the next row only closes it. It adds no code.

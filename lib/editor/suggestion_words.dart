@@ -396,6 +396,14 @@ const htmlVoidTags = {
   'source', 'track', 'wbr',
 };
 
+/// Tags that are of no use without attributes.
+const htmlTagsWithAttributes = {
+  'a', 'circle', 'iframe', 'img', 'input', 'link', 'meta', 'path', 'source', //
+  'svg',
+};
+
+const htmlTagsInHead = {'title', 'style', 'script', 'template'};
+
 const htmlAttributes = [
   'class', 'href', 'src', 'alt', 'type', 'name', 'value', 'placeholder', //
   'style', 'target', 'title', 'action', 'method', 'width', 'height', 'rel',
@@ -403,7 +411,7 @@ const htmlAttributes = [
   'role', 'data-', 'colspan', 'rowspan', 'maxlength', 'minlength', 'pattern',
   'required', 'checked', 'disabled', 'readonly', 'selected', 'multiple',
   'autofocus', 'autoplay', 'controls', 'loop', 'muted', 'hidden', 'defer',
-  'async', 'id', 'for',
+  'async', 'id', 'for', 'min', 'max', 'step', 'scope',
 ];
 
 /// The most likely ones for some tags. The other tags get [htmlAttributes].

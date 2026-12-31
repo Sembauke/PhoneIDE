@@ -128,6 +128,14 @@ extension _EditorSuggestions on EditorState {
         if (mounted) _revealCaretSideways();
       });
     }
+    // The end of a tag can follow its name right away.
+    final next = _findSuggestion(active.position);
+    if (next != null && next.suggestion.endsTag) {
+      _showSuggestion(next);
+      _rebuild();
+      _revealSuggestion();
+      return;
+    }
     _showSuggestion(null);
     _showStepLater(active.position);
   }

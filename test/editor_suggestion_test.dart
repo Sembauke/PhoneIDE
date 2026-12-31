@@ -45,7 +45,7 @@ void main() {
     ('javascript', 'const userName = 1;\n', 'us', 'erName'),
     ('python', 'user_name = 1\n', 'us', 'er_name'),
     ('css', 'h1 {\n', '  back', 'ground-color: '),
-    ('html', '<p>One</p>\n', '<bu', 'tton'),
+    ('html', '<p>One</p>\n', '<ifr', 'ame'),
   ]) {
     testWidgets('a tap completes the word in $language', (tester) async {
       final state = await open(tester, language, code);
@@ -1387,5 +1387,44 @@ void main() {
     await typeAt(tester, state, 'log|');
     await press(tester, state, '(');
     expect(shown(state), 'log(|');
+  });
+
+  testWidgets('the end of a tag comes right after its name', (tester) async {
+    final state = await open(tester, 'html', 'a');
+    await typeAt(tester, state, '<sec|');
+    for (final next in ['<section|', '<section>|</section>']) {
+      expect(suggestion, findsOneWidget);
+      await tester.tap(suggestion);
+      await tester.pumpAndSettle();
+      expect(shown(state), next);
+    }
+    expect(suggestion, findsNothing);
+    await tester.pump(pause);
+    expect(button, findsNothing);
+    await press(tester, state, '\n');
+    expect(shown(state), '<section>\n    |\n</section>');
+  });
+
+  testWidgets('a tag is ended by typing on as well', (tester) async {
+    final state = await open(tester, 'html', 'a');
+    await typeAt(tester, state, '<p|');
+    expect(suggestion, findsOneWidget);
+    await press(tester, state, ' ');
+    expect(suggestion, findsNothing);
+    for (final key in 'class'.split('')) {
+      await press(tester, state, key);
+    }
+    expect(suggestion, findsOneWidget);
+    await tester.tap(suggestion);
+    await tester.pumpAndSettle();
+    expect(shown(state), '<p class="|"');
+  });
+
+  testWidgets('a screen reader says which tag is added', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final state = await open(tester, 'html', 'a');
+    await typeAt(tester, state, '<p|');
+    expect(find.bySemanticsLabel('Complete <p></p>'), findsOneWidget);
+    semantics.dispose();
   });
 }
