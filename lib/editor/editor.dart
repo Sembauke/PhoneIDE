@@ -13,6 +13,7 @@ import 'package:phone_ide/editor/python_indentation.dart';
 import 'package:phone_ide/editor/python_analysis_worker.dart';
 import 'package:phone_ide/editor/python_input.dart';
 import 'package:phone_ide/editor/suggestions.dart';
+import 'package:phone_ide/highlighting/engine/language_registry.dart';
 import 'package:phone_ide/highlighting/textmate_highlighter_registry.dart';
 import 'package:phone_ide/models/textfield_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';

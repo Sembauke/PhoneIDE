@@ -1,16 +1,12 @@
 part of 'editor.dart';
 
-final _stringOrComment = RegExp(r'(?<!:)//.*|/\*[\s\S]*?\*/'
-    r'|"(?:[^"\\\n]|\\.)*"'
-    r"|'(?:[^'\\\n]|\\.)*'");
-
 class _EditorIndentFormatter extends TextInputFormatter {
   const _EditorIndentFormatter(
-      {required this.language,
+      {required this.controller,
       required this.indentSize,
       required this.closesBrackets});
 
-  final String language;
+  final TextEditingControllerIDE controller;
   final int indentSize;
 
   /// Whether there can be a closing bracket that was not typed.
@@ -29,7 +25,8 @@ class _EditorIndentFormatter extends TextInputFormatter {
       return newValue;
     }
     if (closesBrackets) {
-      final next = _overClosingBracket(oldValue, newValue);
+      final next = _overClosingQuote(oldValue, newValue) ??
+          _overClosingBracket(oldValue, newValue);
       if (next != null) return next;
     }
     final dedented = _backspaceIndentation(oldValue, newValue);
@@ -55,7 +52,7 @@ class _EditorIndentFormatter extends TextInputFormatter {
     final beforeCaret = oldValue.text.substring(0, start);
     final line = beforeCaret.substring(beforeCaret.lastIndexOf('\n') + 1);
     var indentation = _leadingWhitespace.firstMatch(line)!.group(0)!;
-    final openings = _blockOpeningLines(beforeCaret, language);
+    final openings = _blockOpeningLines(beforeCaret, controller.language);
     if (openings.contains('\n'.allMatches(beforeCaret).length)) {
       indentation += indentation.contains('\t') ? '\t' : ' ' * indentSize;
     }
@@ -79,15 +76,19 @@ class _EditorIndentFormatter extends TextInputFormatter {
     if (!oldValue.selection.isCollapsed || !text.startsWith(')', caret)) {
       return null;
     }
-    if (newValue.text == text.replaceRange(caret, caret, ')')) {
-      return _missesClosingBracket(text, caret)
+    final code = _bracketCode(text);
+    if (code == null || code[caret] != ')') return null;
+    if (newValue.selection.extentOffset == caret + 1 &&
+        newValue.text == text.replaceRange(caret, caret, ')')) {
+      return _missesClosingBracket(code, caret)
           ? null
           : oldValue.copyWith(
               selection: TextSelection.collapsed(offset: caret + 1),
               composing: TextRange.empty);
     }
     if (caret > 0 &&
-        text[caret - 1] == '(' &&
+        code[caret - 1] == '(' &&
+        newValue.selection.extentOffset == caret - 1 &&
         newValue.text == text.replaceRange(caret - 1, caret, '')) {
       return newValue.copyWith(
           text: text.replaceRange(caret - 1, caret + 1, ''));
@@ -95,12 +96,86 @@ class _EditorIndentFormatter extends TextInputFormatter {
     return null;
   }
 
+  /// The same for the quotes around the value of an attribute.
+  TextEditingValue? _overClosingQuote(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = oldValue.text;
+    final caret = oldValue.selection.extentOffset;
+    if (!oldValue.selection.isCollapsed ||
+        !text.startsWith('"', caret) ||
+        !_isAttributeQuote(text, caret, '.end')) {
+      return null;
+    }
+    if (newValue.text == text.replaceRange(caret, caret, '"')) {
+      return oldValue.copyWith(
+          selection: TextSelection.collapsed(offset: caret + 1),
+          composing: TextRange.empty);
+    }
+    return caret > 0 &&
+            newValue.text == text.replaceRange(caret - 1, caret, '') &&
+            _isAttributeQuote(text, caret - 1, '.begin')
+        ? newValue.copyWith(text: text.replaceRange(caret - 1, caret + 1, ''))
+        : null;
+  }
+
+  bool _isAttributeQuote(String text, int offset, String side) {
+    final code = controller.text == text ? controller.tokenize() : null;
+    if (code == null) return false;
+    final before = text.substring(0, offset);
+    final row = code.firstLine + '\n'.allMatches(before).length;
+    final column = offset - (before.lastIndexOf('\n') + 1);
+    final scopes = code.tokens[row]
+        .where((token) => token.start <= column && column < token.end)
+        .expand((token) => token.scopes);
+    return scopes.any((scope) =>
+            scope.startsWith('meta.attribute.') ||
+            scope.startsWith('meta.tag.attributes')) &&
+        scopes.any(
+            (scope) => scope.startsWith('punctuation.definition.string$side'));
+  }
+
+  /// [text] with spaces for everything that isn't code.
+  String? _bracketCode(String text) {
+    if (controller.text != text) return null;
+    final code = controller.tokenize();
+    if (code == null) return null;
+    final masked = text.codeUnits.toList();
+    var offset = 0;
+    for (var row = code.firstLine;
+        row < code.lines.length && offset < text.length;
+        row++) {
+      for (final token in code.tokens[row]) {
+        if (_isBracketCode(token.scopes)) continue;
+        for (var i = token.start;
+            i < token.end && offset + i < text.length;
+            i++) {
+          masked[offset + i] = 32;
+        }
+      }
+      offset += code.lines[row].length + 1;
+    }
+    return String.fromCharCodes(masked);
+  }
+
+  bool _isBracketCode(List<String> scopes) {
+    for (final scope in scopes.reversed) {
+      if (scope.startsWith('source.') ||
+          scope.startsWith('meta.template.expression') ||
+          scope.startsWith('meta.embedded.expression')) {
+        return true;
+      }
+      if (scope.startsWith('string') ||
+          scope.startsWith('comment') ||
+          scope.startsWith('meta.jsx.children')) {
+        return false;
+      }
+    }
+    return LanguageRegistry.canonicalizeLanguage(controller.language) != 'html';
+  }
+
   /// Whether more brackets are open before [caret] than are closed after it.
   /// The ones in strings and comments don't count.
-  static bool _missesClosingBracket(String text, int caret) {
-    final code = text.replaceAllMapped(
-        _stringOrComment, (match) => ' ' * match[0]!.length);
-    if (code[caret] != ')') return true;
+  static bool _missesClosingBracket(String code, int caret) {
     var open = 0;
     // Not before the statement: a bracket that is missing in earlier code
     // doesn't matter here.

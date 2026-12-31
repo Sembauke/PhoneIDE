@@ -837,4 +837,174 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.inController.text, 'log');
   });
+  Future<void> edit(WidgetTester tester, EditorState state, String inserted,
+      {bool backspace = false, TextRange composing = TextRange.empty}) async {
+    final value = state.inController.value;
+    final start = value.selection.start - (backspace ? 1 : 0);
+    tester.testTextInput.updateEditingValue(TextEditingValue(
+        text: value.text.replaceRange(start, value.selection.end, inserted),
+        selection: TextSelection.collapsed(offset: start + inserted.length),
+        composing: composing));
+    await tester.pumpAndSettle();
+  }
+
+  for (final (language, code) in [
+    ('html', '<p>Hello (|)</p>'),
+    ('html', '<a title="hello (|)">'),
+    ('javascript', 'const s = "hello (|)";'),
+    ('javascript', "const s = 'hello (|)';"),
+    ('javascript', '// hello (|)'),
+    ('javascript', '/* hello\n (|) */'),
+    ('javascript', 'const s = `hello (|)`;'),
+    ('javascript', r'const s = `hello ${"(|)"}`;'),
+    ('javascript', r'const s = /[(|)]/;'),
+    ('css', 'p { content: "hello (|)"; }'),
+    ('css', '/* hello\n (|) */'),
+    ('html', '<script>const s = `hello (|)`;</script>'),
+  ]) {
+    for (final backspace in [true, false]) {
+      testWidgets('literal parentheses in $language: $code, $backspace',
+          (tester) async {
+        final original = code.replaceFirst('|', '');
+        final state = await open(tester, language, original);
+        await typeAt(tester, state, code);
+        final caret = code.indexOf('|');
+        await edit(tester, state, backspace ? '' : ')', backspace: backspace);
+        expect(
+            state.inController.text,
+            original.replaceRange(
+                caret - (backspace ? 1 : 0), caret, backspace ? '' : ')'));
+        expect(state.inController.selection.extentOffset,
+            caret + (backspace ? -1 : 1));
+      });
+    }
+  }
+
+  for (final (language, code) in [
+    ('javascript', r'const s = `hello ${log(|)}`;'),
+    ('javascript', r'const s = `hello ${`nested ${log(|)}`}`;'),
+    ('css', 'p { width: calc(|); }'),
+    ('html', '<script>log(|)</script>'),
+    ('html', '<style>p { width: calc(|); }</style>'),
+  ]) {
+    for (final backspace in [true, false]) {
+      testWidgets('code parentheses in $language: $code, $backspace',
+          (tester) async {
+        final original = code.replaceFirst('|', '');
+        final state = await open(tester, language, original);
+        await typeAt(tester, state, code);
+        final caret = code.indexOf('|');
+        await edit(tester, state, backspace ? '' : ')', backspace: backspace);
+        expect(
+            state.inController.text,
+            backspace
+                ? original.replaceRange(caret - 1, caret + 1, '')
+                : original);
+        expect(state.inController.selection.extentOffset,
+            caret + (backspace ? -1 : 1));
+      });
+    }
+  }
+
+  testWidgets('the closing quote of a completed attribute can be typed',
+      (tester) async {
+    final state = await open(tester, 'html', '');
+    await type(tester, state, '<div cla');
+    await tester.tapAt(tester.getCenter(button));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, '<div class=""');
+    expect(state.inController.selection.extentOffset, 12);
+    for (final character in 'card"'.split('')) {
+      await edit(tester, state, character);
+    }
+    expect(state.inController.text, '<div class="card"');
+    expect(state.inController.selection.extentOffset, 17);
+  });
+
+  testWidgets('Backspace removes both quotes of an empty attribute',
+      (tester) async {
+    final state = await open(tester, 'html', '');
+    await type(tester, state, '<a hr');
+    await tester.tapAt(tester.getCenter(button));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, '<a href=""');
+    await edit(tester, state, '', backspace: true);
+    expect(state.inController.text, '<a href=');
+    expect(state.inController.selection.extentOffset, 8);
+  });
+
+  for (final backspace in [true, false]) {
+    testWidgets('quotes in the text of an element are text: $backspace',
+        (tester) async {
+      final state = await open(tester, 'html', '');
+      await typeAt(tester, state, '<p>Hello "|"</p>');
+      await edit(tester, state, backspace ? '' : '"', backspace: backspace);
+      expect(state.inController.text,
+          backspace ? '<p>Hello "</p>' : '<p>Hello """</p>');
+    });
+  }
+
+  testWidgets('generated HTML quotes follow edits and multiple attributes',
+      (tester) async {
+    final state = await open(tester, 'html', '');
+    await type(tester, state, '<a hr');
+    await tester.tapAt(tester.getCenter(button));
+    await tester.pumpAndSettle();
+    state.inController.selection =
+        TextSelection.collapsed(offset: state.inController.text.length);
+    await edit(tester, state, ' cla');
+    await tester.tapAt(tester.getCenter(button));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, '<a href="" class=""');
+    state.inController.selection = const TextSelection.collapsed(offset: 0);
+    await edit(tester, state, '<p>before</p>\n');
+    state.inController.selection =
+        TextSelection.collapsed(offset: state.inController.text.length - 1);
+    await edit(tester, state, '', backspace: true);
+    expect(state.inController.text, '<p>before</p>\n<a href="" class=');
+    state.inController.selection = TextSelection.collapsed(
+        offset: state.inController.text.indexOf('""') + 1);
+    await edit(tester, state, '', backspace: true);
+    expect(state.inController.text, '<p>before</p>\n<a href= class=');
+  });
+
+  testWidgets('Backspace in a nonempty HTML value keeps the closing quote',
+      (tester) async {
+    final state = await open(tester, 'html', '');
+    await type(tester, state, '<a hr');
+    await tester.tapAt(tester.getCenter(button));
+    await tester.pumpAndSettle();
+    await edit(tester, state, 'x');
+    await edit(tester, state, '', backspace: true);
+    expect(state.inController.text, '<a href=""');
+    expect(state.inController.selection.extentOffset, 9);
+  });
+
+  testWidgets('composing text does not overtype an HTML completion quote',
+      (tester) async {
+    final state = await open(tester, 'html', '');
+    await type(tester, state, '<a hr');
+    await tester.tapAt(tester.getCenter(button));
+    await tester.pumpAndSettle();
+    await edit(tester, state, '"',
+        composing: const TextRange(start: 9, end: 10));
+    expect(state.inController.text, '<a href="""');
+    expect(state.inController.selection.extentOffset, 10);
+  });
+
+  for (final backspace in [true, false]) {
+    testWidgets('generated quotes become literal in HTML prose: $backspace',
+        (tester) async {
+      final state = await open(tester, 'html', '');
+      await type(tester, state, '<a hr');
+      await tester.tapAt(tester.getCenter(button));
+      await tester.pumpAndSettle();
+      state.inController.selection =
+          const TextSelection(baseOffset: 0, extentOffset: 8);
+      await edit(tester, state, '<p>text ');
+      state.inController.selection = const TextSelection.collapsed(offset: 9);
+      await edit(tester, state, backspace ? '' : '"', backspace: backspace);
+      expect(state.inController.text, backspace ? '<p>text "' : '<p>text """');
+    });
+  }
 }
