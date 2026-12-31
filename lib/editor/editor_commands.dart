@@ -1,9 +1,14 @@
 part of 'editor.dart';
 
-bool _hasInvalidIndent(String text) => RegExp(
-        r'^[ \t\u00a0\u200b\u200c\u200d\u2060\u3000]*[\u00a0\u200b\u200c\u200d\u2060\u3000]',
-        multiLine: true)
-    .hasMatch(text);
+final _oddIndent = RegExp(
+    r'^[ \t\u00a0\u200b\u200c\u200d\u2060\u3000]*[\u00a0\u200b\u200c\u200d\u2060\u3000]',
+    multiLine: true);
+
+bool _hasInvalidIndent(String text) =>
+    _oddIndent.hasMatch(text) &&
+    // In a string they are part of the text.
+    PythonIndentModel.analyze(text).lines.any((line) =>
+        line.diagnostics.any((found) => found.code == 'invalidWhitespace'));
 
 enum EditorCommand {
   indent,
@@ -25,7 +30,7 @@ class _PythonInputFormatter extends TextInputFormatter {
       TextEditingValue oldValue, TextEditingValue newValue) {
     final composing =
         newValue.composing.isValid && !newValue.composing.isCollapsed;
-    final replacement = !composing && _hasInvalidIndent(newValue.text)
+    final replacement = !composing && _oddIndent.hasMatch(newValue.text)
         ? _pastedReplacement(oldValue, newValue)
         : null;
     if (replacement != null &&

@@ -19,6 +19,14 @@ class PythonInputEngine {
   final _pairs = <_InsertedPair>[];
   final _dedentedLines = <int>{};
 
+  /// Where the row starts that the last Enter added. Its spaces go away when
+  /// nothing is typed there, and others don't.
+  int? _addedRow;
+
+  /// The text and step of the last [_shift]. Moving rows can change the step
+  /// that the code seems to use, and moving them back has to undo it.
+  (String, int)? _lastShift;
+
   /// The pairs of earlier texts, for undo and redo. A hash is enough to find
   /// them, as pairs that don't fit the text are left out.
   final _earlierPairs = <int, List<_InsertedPair>>{};
@@ -36,6 +44,8 @@ class PythonInputEngine {
     _dedentedLines
       ..clear()
       ..addAll(other._dedentedLines);
+    _addedRow = other._addedRow;
+    _lastShift = other._lastShift;
     _earlierPairs
       ..clear()
       ..addAll(other._earlierPairs);
@@ -50,6 +60,7 @@ class PythonInputEngine {
   void _clear() {
     _pairs.clear();
     _dedentedLines.clear();
+    _addedRow = null;
     _lastText = null;
   }
 
@@ -122,7 +133,8 @@ class PythonInputEngine {
               TextSelection.collapsed(offset: committedCaret - newlineLength),
           composing: TextRange.empty,
         );
-        final adjusted = _enter(withoutNewline);
+        final adjusted =
+            _enter(withoutNewline, protected: oldValue.text.length - end);
         return _finish(oldValue, adjusted, editableStart, end);
       }
     }
@@ -138,9 +150,28 @@ class PythonInputEngine {
         return enter(oldValue,
             model: model, editableStart: editableStart, editableEnd: end);
       }
-      if (inserted.length > 1 && inserted.contains(RegExp(r'[\r\n]'))) {
+      final indents = inserted.startsWith(RegExp(r'[ \t]+\S')) &&
+          oldValue.text
+              .substring(_lineStart(oldValue.text, oldValue.selection.start),
+                  oldValue.selection.start)
+              .trim()
+              .isEmpty;
+      if (inserted.length > 1 &&
+          (indents || inserted.contains(RegExp(r'[\r\n]')))) {
         return paste(oldValue, inserted,
             model: model, editableStart: editableStart, editableEnd: end);
+      }
+      if (inserted.startsWith(RegExp(r'\S'))) {
+        final indented =
+            _indentEmptyRow(oldValue, editableStart, end, model: model);
+        if (indented != oldValue) {
+          return formatEditUpdate(
+              indented,
+              _replace(indented, indented.selection.start,
+                  indented.selection.end, inserted),
+              editableStart: editableStart,
+              editableEnd: end + indented.text.length - oldValue.text.length);
+        }
       }
     }
 
@@ -182,19 +213,14 @@ class PythonInputEngine {
                 closing: tail,
                 isCurly: typed != newValue.text));
           }
-          return accepted;
+          return character == '('
+              ? _moveClause(accepted, accepted, editableStart,
+                  end + accepted.text.length - oldValue.text.length)
+              : accepted;
         }
       }
       if (character == ':' || character == ' ') {
-        final adjusted = _clauseDedent(newValue);
-        if (adjusted != newValue) {
-          final accepted = _finish(oldValue, adjusted, editableStart, end);
-          if (accepted.text == adjusted.text) {
-            _dedentedLines.add(
-                _lineStart(accepted.text, accepted.selection.extentOffset));
-          }
-          return accepted;
-        }
+        return _moveClause(oldValue, newValue, editableStart, end);
       }
     }
     return _finish(oldValue, newValue, editableStart, end);
@@ -431,11 +457,30 @@ class PythonInputEngine {
       {PythonIndentModel? model, int editableStart = 0, int? editableEnd}) {
     _prepare(value);
     if (!_valid(value) || _composing(value)) return value;
-    return _finish(value, _enter(value, model: model), editableStart,
-        editableEnd ?? value.text.length);
+    var end = editableEnd ?? value.text.length;
+    final indented = _indentEmptyRow(value, editableStart, end, model: model);
+    if (indented != value) {
+      end += indented.text.length - value.text.length;
+      value = indented;
+      model = null;
+    }
+    return _finish(
+        value,
+        _enter(value, model: model, protected: value.text.length - end),
+        editableStart,
+        end);
   }
 
-  TextEditingValue _enter(TextEditingValue value, {PythonIndentModel? model}) {
+  /// The last [protected] characters stay as they are.
+  TextEditingValue _enter(TextEditingValue value,
+      {PythonIndentModel? model, int protected = 0}) {
+    final result = _addRow(value, model, protected);
+    _addedRow = _lineStart(result.text, result.selection.extentOffset);
+    return result;
+  }
+
+  TextEditingValue _addRow(
+      TextEditingValue value, PythonIndentModel? model, int protected) {
     final selection = value.selection;
     final caret = selection.start;
     final base = selection.isCollapsed
@@ -453,18 +498,39 @@ class PythonInputEngine {
     final right = base.text.substring(caret, lineEnd);
 
     // Inside a real line's indentation, keep the original line intact.
-    if (line.trim().isNotEmpty && caret < lineStart + prefix.length) {
+    if (!context.inString &&
+        line.trim().isNotEmpty &&
+        caret < lineStart + prefix.length) {
       return _replace(base, lineStart, lineStart, newline,
           caret: caret + newline.length);
     }
 
-    var indentation = prefix;
+    // Between the spaces that a string has, none are added.
+    var indentation = context.inString &&
+            line.trim().isNotEmpty &&
+            caret < lineStart + prefix.length
+        ? ''
+        : prefix;
     final inLiteral = context.inString || context.inComment;
     if (!context.inString) {
       final row = analysis.lineAtOffset(caret);
       final inBrackets = context.bracketDepth > 0;
       if (inBrackets || context.explicitContinuation) {
-        final from = _rowOfItem(analysis, row, context.bracketDepth);
+        final depth = context.bracketDepth;
+        var from = _rowOfItem(analysis, row, depth);
+        if (inBrackets && !context.isText && left.trimRight().endsWith(',')) {
+          // The item may have started some rows ago, at the start of a row.
+          var start = from;
+          while (start > 0 &&
+              analysis.lines[start - 1].endState.bracketDepth == depth) {
+            if (const {',', '(', '[', '{'}
+                .contains(analysis.lines[start - 1].endState.lastToken)) {
+              from = start;
+              break;
+            }
+            start = _rowOfItem(analysis, start - 1, depth);
+          }
+        }
         indentation = analysis.lines[from].indentPrefix;
         final before = from == 0 ? null : analysis.lines[from - 1].endState;
         final opens = inBrackets
@@ -476,17 +542,22 @@ class PythonInputEngine {
         if (opens) indentation += analysis.indentUnit;
       } else {
         // The statement may have started some rows ago.
-        indentation = analysis
-            .lines[analysis.lines[row].logicalStartLine.clamp(0, row)]
-            .indentPrefix;
+        final statement =
+            analysis.lines[analysis.lines[row].logicalStartLine.clamp(0, row)];
+        indentation = statement.indentPrefix;
         if (context.opensBlock) {
-          indentation += analysis.indentUnit;
-        } else if (context.terminalStatement && !inLiteral) {
-          indentation = _prefixAtColumn(
-              indentation,
-              math.max(
-                  0, pythonIndentColumns(indentation) - _indentStep(analysis)),
-              usesTabs: analysis.usesTabs);
+          indentation = _bodyPrefix(analysis, row, indentation) ??
+              indentation + analysis.indentUnit;
+        } else if (context.terminalStatement) {
+          // Back to the block around this one, whatever its width is.
+          final column = pythonIndentColumns(indentation);
+          final target = _lastBelow(statement.stackColumns, column) ??
+              math.max(0, column - _indentStep(analysis));
+          final kept = indentation.substring(
+              0, _prefixLengthAtColumn(indentation, target));
+          indentation = pythonIndentColumns(kept) == target
+              ? kept
+              : _indentText(target, analysis.usesTabs);
         }
       }
     }
@@ -504,8 +575,61 @@ class PythonInputEngine {
       return _replace(base, lineStart, lineEnd, '$newline$indentation',
           caret: lineStart + newline.length + indentation.length);
     }
-    return _replace(base, caret, caret, '$newline$indentation',
+    // The spaces that were in front of the rest would shift it.
+    final spaces = context.inString ? 0 : _whitespace(right).length;
+    final end =
+        math.max(caret, math.min(caret + spaces, base.text.length - protected));
+    return _replace(base, caret, end, '$newline$indentation',
         caret: caret + newline.length + indentation.length);
+  }
+
+  /// The indentation of the code that is there already below the header at [row].
+  static String? _bodyPrefix(
+      PythonIndentModel analysis, int row, String indentation) {
+    final below = analysis.lines[row].nearestCodeBelow;
+    if (below < 0) return null;
+    final prefix = analysis.lines[below].indentPrefix;
+    return pythonIndentColumns(prefix) > pythonIndentColumns(indentation)
+        ? prefix
+        : null;
+  }
+
+  /// The indentation of an empty row in a block, as anything else would break
+  /// the code below. A row that was emptied by hand stays so.
+  String? _blockPrefix(String text, int caret, {PythonIndentModel? model}) {
+    if (_lineStart(text, caret) != caret ||
+        _lineEnd(text, caret) != caret ||
+        _dedentedLines.contains(caret)) {
+      return null;
+    }
+    final analysis = model ?? _analyze(text);
+    final context = analysis.contextAt(caret);
+    final row = analysis.lines[analysis.lineAtOffset(caret)];
+    if (context.inString ||
+        context.bracketDepth > 0 ||
+        context.explicitContinuation ||
+        row.nearestCodeAbove < 0) {
+      return null;
+    }
+    final header = analysis.lines[row.nearestCodeAbove];
+    if (header.opensBlock) {
+      return _bodyPrefix(analysis, row.nearestCodeAbove, header.indentPrefix) ??
+          header.indentPrefix + analysis.indentUnit;
+    }
+    if (row.blockIds.isEmpty) return null;
+    final block = analysis.blocks[row.blockIds.last];
+    return analysis.lines[block.bodyStartLine].indentPrefix;
+  }
+
+  TextEditingValue _indentEmptyRow(TextEditingValue value, int start, int end,
+      {PythonIndentModel? model}) {
+    final caret = value.selection.extentOffset;
+    if (!value.selection.isCollapsed || caret < start || caret > end) {
+      return value;
+    }
+    final prefix = _blockPrefix(value.text, caret, model: model);
+    if (prefix == null) return value;
+    return _finish(value, _replace(value, caret, caret, prefix), start, end);
   }
 
   /// The row with the start of the item that is at [row], where [depth] brackets
@@ -580,20 +704,31 @@ class PythonInputEngine {
     }
     if (_whitespace(prefix).length == prefix.length) {
       if (prefix.endsWith('\t')) {
-        return _finish(
+        final result = _finish(
             value, _replace(value, caret - 1, caret, ''), editableStart, end);
+        if (prefix.length == 1) _dedentedLines.add(lineStart);
+        return result;
       }
       final analysis = model ?? _analyze(value.text);
-      final context = analysis.contextAt(caret);
       final column = pythonIndentColumns(prefix);
-      final stops = context.indentStops.where((stop) => stop < column).toList();
       final unit = _indentStep(analysis);
-      final ordinary = ((column - 1) ~/ unit) * unit;
-      final mixed = analysis.hasMixedIndentWidths;
-      final target = mixed && stops.isNotEmpty ? stops.last : ordinary;
+      var target = ((column - 1) ~/ unit) * unit;
+      if (analysis.hasMixedIndentWidths) {
+        final row = analysis.lines[analysis.lineAtOffset(caret)];
+        final above = row.nearestCodeAbove;
+        // An empty row can belong to every block of the code above it.
+        target = _lastBelow([
+              ...row.stackColumns,
+              if (above >= 0) ...analysis.lines[above].stackColumns
+            ], column) ??
+            target;
+      }
       final kept = _prefixLengthAtColumn(prefix, target);
-      return _finish(value, _replace(value, lineStart + kept, caret, ''),
-          editableStart, end);
+      final result = _finish(value,
+          _replace(value, lineStart + kept, caret, ''), editableStart, end);
+      // It stays where it was put.
+      if (kept == 0) _dedentedLines.add(lineStart);
+      return result;
     }
     final removed = value.text.substring(0, caret).characters.last.length;
     return _finish(
@@ -629,7 +764,8 @@ class PythonInputEngine {
     if (!_valid(value) || _composing(value)) return value;
     final analysis = model ?? _analyze(value.text);
     final rows = _selectedRows(value);
-    final amount = _indentStep(analysis);
+    final amount =
+        _lastShift?.$1 == value.text ? _lastShift!.$2 : _indentStep(analysis);
     final edits = <_Replacement>[];
     for (final row in rows) {
       if (!value.selection.isCollapsed && row.text.trim().isEmpty) continue;
@@ -642,6 +778,7 @@ class PythonInputEngine {
     }
     final result = _finish(value, _applyReplacements(value, edits),
         editableStart, editableEnd ?? value.text.length);
+    _lastShift = (result.text, amount);
     final start = _lineStart(result.text, result.selection.extentOffset);
     if (_clause.hasMatch(result.text.substring(start))) {
       // It stays where it was put.
@@ -672,8 +809,15 @@ class PythonInputEngine {
     final preceding = value.text.substring(lineStart, start);
     final inIndent = _whitespace(preceding).length == preceding.length;
     final destinationPrefix = _whitespace(value.text.substring(lineStart));
-    final base = pythonIndentColumns(destinationPrefix);
     final precedingWidth = pythonIndentColumns(preceding);
+    final lineOfStart = analysis.lineAtOffset(start);
+    // The statement in front of the caret may have started some rows ago.
+    var base = inIndent || analysis.contextAt(start).bracketDepth > 0
+        ? pythonIndentColumns(destinationPrefix)
+        : analysis
+            .lines[analysis.lines[lineOfStart].logicalStartLine
+                .clamp(0, lineOfStart)]
+            .indentColumn;
     final rows = inserted.replaceAll(RegExp(r'\r\n?|\n'), '\n').split('\n');
     final pastedSource =
         value.text.replaceRange(start, value.selection.end, rows.join('\n'));
@@ -691,19 +835,70 @@ class PythonInputEngine {
             ? _normalizeLeadingSpaces(rows[row])
             : rows[row],
     ];
-    final widths = <int>[];
+    final firstRow = pastedModel.lineAtOffset(start);
+    // The columns of the pasted rows, and of those after the first one that
+    // start a statement.
+    final widths = <int>[], statements = <int>[];
+    PythonLineInfo? firstStatement;
     for (var row = 0; row < normalized.length; row++) {
       if (literalRows[row]) continue;
       final text = normalized[row];
       if (text.trim().isEmpty) continue;
       final width = pythonIndentColumns(_whitespace(text));
+      final line = pastedModel.lines[firstRow + row];
+      if (row > 0 && line.kind == PythonLineKind.code) {
+        firstStatement ??= line;
+        statements.add(width);
+      }
       // An inline first row is not a full source line. At a line's
       // indentation, however, column zero is meaningful: excluding it
       // would flatten the body of an ordinary pasted block.
       if (!inIndent && row == 0 && normalized.length > 1) continue;
       widths.add(width);
     }
-    final common = widths.isEmpty ? 0 : widths.reduce(math.min);
+    var common = widths.isEmpty ? 0 : widths.reduce(math.min);
+    if (statements.isNotEmpty) {
+      final step = _indentStep(analysis);
+      final least = statements.reduce(math.min);
+      final above = firstStatement!.nearestCodeAbove;
+      final opensBlock = above >= 0 && pastedModel.lines[above].opensBlock;
+      final isBody = opensBlock &&
+          statements.first == least &&
+          // That is at the level of the body already.
+          (inIndent ||
+              analysis.lines[lineOfStart].kind != PythonLineKind.comment);
+      // Without its own indentation, the first row can't be from the start of
+      // a row: the others would not fit below it.
+      final isPart = inIndent &&
+          common == 0 &&
+          least > (isBody ? step : 0) &&
+          normalized.first.trim().isNotEmpty;
+      if (!inIndent || isPart) common = isBody ? least - step : least;
+    }
+    if (inIndent
+        ? destinationPrefix.isEmpty
+        : normalized.first.trim().isEmpty) {
+      // Without the selection, as it is replaced.
+      final rest = value.text.replaceRange(start, value.selection.end, '');
+      final model = value.selection.isCollapsed ? analysis : _analyze(rest);
+      final prefix = _blockPrefix(rest, start, model: model);
+      if (prefix != null) base = pythonIndentColumns(prefix);
+      final row = model.lines[model.lineAtOffset(start)];
+      final above = row.kind == PythonLineKind.blank
+          ? row.nearestCodeAbove
+          : row.logicalStartLine;
+      final own = widths.isEmpty ? 0 : widths.first;
+      final isComplete = own > 0 || normalized.first.trim().isEmpty;
+      // Complete rows that fit here keep their level.
+      if (isComplete &&
+          _lineEnd(rest, start) == start &&
+          above >= 0 &&
+          !model.lines[above].opensBlock &&
+          model.lines[above].stackColumns.contains(own) &&
+          own >= (prefix == null ? 0 : base)) {
+        base = common;
+      }
+    }
     final rebased = <String>[];
     for (var index = 0; index < normalized.length; index++) {
       final row = normalized[index];
@@ -720,6 +915,9 @@ class PythonInputEngine {
         final suffix = value.text.substring(value.selection.end);
         final joinsExistingLine = index == normalized.length - 1 &&
             suffix.isNotEmpty &&
+            // A complete row after the selection stays as it is.
+            _lineStart(value.text, value.selection.end) !=
+                value.selection.end &&
             !suffix.startsWith(RegExp(r'[\r\n]'));
         // Retain the destination line's indentation when a trailing newline
         // puts its existing code after the pasted complete lines.
@@ -755,10 +953,21 @@ class PythonInputEngine {
     for (final line in analysis.lines) {
       final kind = line.kind.name;
       if (kind != 'code' && kind != 'continuation') continue;
+      // Count the blocks, as they can have different widths. The rows that a
+      // statement goes on with keep their distance to it.
+      final statement =
+          analysis.lines[line.logicalStartLine.clamp(0, line.logicalStartLine)];
+      final step = _indentStep(analysis);
+      final newStep = usesTabs ? 8 : indentSize;
       final oldWidth = pythonIndentColumns(line.indentPrefix);
-      final target =
-          (oldWidth ~/ _indentStep(analysis)) * (usesTabs ? 8 : indentSize) +
-              oldWidth % _indentStep(analysis);
+      final depth = statement.stackColumns.indexOf(statement.indentColumn);
+      final rest = oldWidth - statement.indentColumn;
+      final target = depth < 0 || rest < 0
+          ? (oldWidth ~/ step) * newStep + oldWidth % step
+          : analysis.options.baseIndent +
+              depth * newStep +
+              (rest ~/ step) * newStep +
+              rest % step;
       edits.add(_Replacement(
           line.startOffset,
           line.startOffset + line.indentPrefix.length,
@@ -786,7 +995,11 @@ class PythonInputEngine {
     }
     final oldEnd = _lineEnd(oldValue.text, oldValue.selection.extentOffset);
     final oldLine = oldValue.text.substring(oldStart, oldEnd);
-    if (oldLine.isEmpty || _whitespace(oldLine).length != oldLine.length) {
+    final isAdded = _addedRow == oldStart;
+    _addedRow = null;
+    if (!isAdded ||
+        oldLine.isEmpty ||
+        _whitespace(oldLine).length != oldLine.length) {
       return _finish(oldValue, newValue, editableStart,
           editableEnd ?? oldValue.text.length);
     }
@@ -798,12 +1011,24 @@ class PythonInputEngine {
         oldValue, result, editableStart, editableEnd ?? oldValue.text.length);
   }
 
+  /// Accepts [newValue], with a clause that was just typed in its place.
+  TextEditingValue _moveClause(TextEditingValue oldValue,
+      TextEditingValue newValue, int editableStart, int end) {
+    final adjusted = _clauseDedent(newValue);
+    final accepted = _finish(oldValue, adjusted, editableStart, end);
+    if (adjusted != newValue && accepted.text == adjusted.text) {
+      _dedentedLines
+          .add(_lineStart(accepted.text, accepted.selection.extentOffset));
+    }
+    return accepted;
+  }
+
   TextEditingValue _clauseDedent(TextEditingValue value) {
     final caret = value.selection.extentOffset;
     final start = _lineStart(value.text, caret);
     if (_dedentedLines.contains(start)) return value;
     final before = value.text.substring(start, caret);
-    final match = RegExp(r'^([ \t]*)(else|elif|except\*?|finally|case)([: ])$')
+    final match = RegExp(r'^([ \t]*)(else|elif|except\*?|finally|case)([: (])$')
         .firstMatch(before);
     if (match == null) return value;
     final analysis = _analyze(value.text);
@@ -979,8 +1204,13 @@ int _prefixLengthAtColumn(String prefix, int column) {
 
 String _indentText(int column, bool tabs) =>
     tabs ? '${'\t' * (column ~/ 8)}${' ' * (column % 8)}' : ' ' * column;
-String _prefixAtColumn(String prefix, int column, {required bool usesTabs}) =>
-    _indentText(column, usesTabs);
+
+/// The furthest of [columns] that is still to the left of [column].
+int? _lastBelow(List<int> columns, int column) {
+  final below = columns.where((other) => other < column);
+  return below.isEmpty ? null : below.reduce(math.max);
+}
+
 String _normalizeLeadingSpaces(String text) {
   var end = 0;
   while (end < text.length &&

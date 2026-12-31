@@ -206,7 +206,7 @@
         }
       ],
       "expected": {
-        "text": "    alpha\n     + beta",
+        "text": "    alpha\n    + beta",
         "selectionStart": 14,
         "selectionEnd": 14
       }
@@ -263,7 +263,7 @@
         }
       ],
       "expected": {
-        "text": "    alpha\n     + beta",
+        "text": "    alpha\n    + beta",
         "selectionStart": 14,
         "selectionEnd": 14
       }
@@ -956,21 +956,25 @@
     {
       "name": "leaving blank indentation cleans it",
       "initial": {
-        "text": "    \nnext",
-        "selectionStart": 4,
-        "selectionEnd": 4
+        "text": "    x\nnext",
+        "selectionStart": 5,
+        "selectionEnd": 5
       },
       "operations": [
         {
+          "type": "insert",
+          "text": "\n"
+        },
+        {
           "type": "selection",
-          "start": 9,
-          "end": 9
+          "start": 15,
+          "end": 15
         }
       ],
       "expected": {
-        "text": "\nnext",
-        "selectionStart": 5,
-        "selectionEnd": 5
+        "text": "    x\n\nnext",
+        "selectionStart": 11,
+        "selectionEnd": 11
       }
     },
     {
@@ -1082,7 +1086,7 @@
       }
     },
     {
-      "name": "paste common indentation includes an unindented first source line",
+      "name": "paste lines up rows copied from the first letter on",
       "initial": {
         "text": "    ",
         "selectionStart": 4,
@@ -1096,9 +1100,9 @@
         }
       ],
       "expected": {
-        "text": "    first\n            second\n                third",
-        "selectionStart": 50,
-        "selectionEnd": 50
+        "text": "    first\n    second\n        third",
+        "selectionStart": 34,
+        "selectionEnd": 34
       }
     },
     {
@@ -1161,9 +1165,9 @@
         }
       ],
       "expected": {
-        "text": "    same\n        tail",
-        "selectionStart": 21,
-        "selectionEnd": 21
+        "text": "    same\n    tail",
+        "selectionStart": 17,
+        "selectionEnd": 17
       }
     },
     {

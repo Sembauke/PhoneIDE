@@ -9,6 +9,11 @@
 - Keep spaces on an empty row of a string when the cursor leaves it, and keep a curly apostrophe in a string with straight quotes.
 - Keep the closing quotes when an escaped quote, or a quote in a triple-quoted string, is typed before them.
 - Don't add a closing bracket when an opening one is typed right before other code, and put brackets or quotes around selected Python code.
+- Paste Python rows at the level where they belong: below a header, on an empty row in a block, over complete rows, or copied from the middle of a row.
+- Start typing on an empty row in a Python block at the level of that block, such as in an empty part of a lesson, and keep the spaces that such a row already had.
+- Go back a level after `return`, `break` and the like when a comment follows, and to the right column in code with blocks of different widths. The same goes for Backspace and for converting the indentation.
+- Leave out the spaces after the cursor when Enter splits a row of Python code.
+- Let a dedent bring back exactly what an indent moved.
 
 ### 4.1.0
 

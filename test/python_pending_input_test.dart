@@ -48,6 +48,18 @@ void main() {
     await _closeLarge(tester);
   });
 
+  testWidgets('two quick Backspace commands go back two levels',
+      (tester) async {
+    final prefix = _largeSource('');
+    final state =
+        await _openLarge(tester, '${prefix}if a:\n    if b:\n        ');
+    state.executeCommand(EditorCommand.backspace);
+    state.executeCommand(EditorCommand.backspace);
+    await _until(
+        tester, () => state.inController.text == '${prefix}if a:\n    if b:\n');
+    await _closeLarge(tester);
+  });
+
   testWidgets(
       'pending undo follows formatted pair boundaries, not raw grouping',
       (tester) async {

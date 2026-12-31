@@ -1070,7 +1070,9 @@ class _RawLineView extends ListBase<_RawLine> {
       throw UnsupportedError('Immutable Python model');
 }
 
-final _matchHeader = RegExp(r'^\s*(?:match|case)\b(?!\s*[=.,:)])[^#]*:');
+// A `#` in a string does not start a comment.
+final _matchHeader = RegExp(r'^\s*(?:match|case)\b(?!\s*[=.,:)])'
+    r'''(?:[^#"']|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*:''');
 final _bareExcept = RegExp(r'^\s*except\s*:');
 
 class PythonIndentModel {

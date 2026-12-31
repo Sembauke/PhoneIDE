@@ -283,7 +283,10 @@ _DeferredPythonResult? _formatPythonInputBatch(_DeferredPythonBatch job) {
             edit.before.text.replaceRange(rawCaret - deleted, rawCaret, '');
     final restoring = edit.operation == _DeferredPythonOperation.undo ||
         edit.operation == _DeferredPythonOperation.redo;
-    final after = nativeBackspace || restoring
+    // Commands work on the formatted text, and don't need the raw result.
+    final isRaw = edit.operation == _DeferredPythonOperation.input ||
+        edit.operation == _DeferredPythonOperation.literalPaste;
+    final after = nativeBackspace || !isRaw
         ? before
         : mapping.edit(edit.before, edit.after);
     if (after == null) return null;
