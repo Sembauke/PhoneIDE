@@ -748,4 +748,93 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopRight(button).dx, lessThan(487));
   });
+
+  for (final (language, typed, word) in [
+    ('javascript', 'console.l', 'console.log'),
+    ('python', 'pri', 'print'),
+  ]) {
+    testWidgets('the brackets of a function are added in $language',
+        (tester) async {
+      final state = await open(tester, language, '');
+      await type(tester, state, typed);
+      await tester.pump(const Duration(seconds: 1));
+      final saved = <String>[];
+      tester
+          .widget<Editor>(find.byType(Editor))
+          .onTextChange
+          .stream
+          .listen(saved.add);
+      final controller = state.inController;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(saved, ['$word()']);
+      await tester.pump(const Duration(seconds: 1));
+      state.undo();
+      await tester.pumpAndSettle();
+      expect(controller.text, typed);
+      state.redo();
+      await tester.pumpAndSettle();
+      expect(controller.text, '$word()');
+      expect(controller.selection.extentOffset, word.length + 1);
+    });
+
+    testWidgets('the added bracket can be typed over in $language',
+        (tester) async {
+      final state = await open(tester, language, '');
+      await type(tester, state, typed);
+      await tester.pump(const Duration(seconds: 1));
+      final controller = state.inController;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      Future<void> send(String text, int offset) async {
+        tester.testTextInput.updateEditingValue(TextEditingValue(
+            text: text, selection: TextSelection.collapsed(offset: offset)));
+        await tester.pumpAndSettle();
+      }
+
+      await send('$word(1)', word.length + 2);
+      await send('$word(1))', word.length + 3);
+      expect(controller.text, '$word(1)');
+      expect(controller.selection.extentOffset, word.length + 3);
+    });
+  }
+
+  for (final (code, wanted) in [
+    ('log(add(1|)', 'log(add(1)|)'),
+    ('log(add(1|))', 'log(add(1)|)'),
+    // Over several lines.
+    ('foo(bar(() => {\n  a();\n}|);', 'foo(bar(() => {\n  a();\n})|);'),
+    ('foo(bar(() => {\n  a();\n}|));', 'foo(bar(() => {\n  a();\n})|);'),
+    // The bracket in the comment is not one of the code.
+    ('foo(bar(a|) // :)', 'foo(bar(a)|) // :)'),
+    // Neither is one that is missing in other code.
+    ('foo(\nlog(1|)', 'foo(\nlog(1)|'),
+  ]) {
+    testWidgets('typing a closing bracket: $code', (tester) async {
+      final text = code.replaceFirst('|', '');
+      final caret = code.indexOf('|');
+      final state = await open(tester, 'javascript', text);
+      await typeAt(tester, state, code);
+      tester.testTextInput.updateEditingValue(TextEditingValue(
+          text: text.replaceRange(caret, caret, ')'),
+          selection: TextSelection.collapsed(offset: caret + 1)));
+      await tester.pumpAndSettle();
+      final TextEditingValue(text: result, :selection) =
+          state.inController.value;
+      expect(
+          result.replaceRange(
+              selection.extentOffset, selection.extentOffset, '|'),
+          wanted);
+    });
+  }
+
+  testWidgets('removing a bracket removes an empty pair', (tester) async {
+    final state = await open(tester, 'javascript', 'log()');
+    await typeAt(tester, state, 'log(|)');
+    tester.testTextInput.updateEditingValue(const TextEditingValue(
+        text: 'log)', selection: TextSelection.collapsed(offset: 3)));
+    await tester.pumpAndSettle();
+    expect(state.inController.text, 'log');
+  });
 }

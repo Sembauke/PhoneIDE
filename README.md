@@ -109,7 +109,8 @@ The editor supplies its own field decoration, independently of the host's
 With `showSuggestions: true`, the editor shows how the word at the cursor could go
 on, faintly in the code itself and with a small button after it. A tap on either
 completes the word. It suggests names from the open document first, then common
-words of the language, and closing tags. It takes the button's color from
+words of the language, and closing tags. It also adds a dot or brackets where
+those always follow, and typing the added `)` goes past it. It takes the button's color from
 `cursorColor`; `suggestionColor` sets that of the text. `suggestionLabel` sets what a screen reader says
 for it, to translate it.
 

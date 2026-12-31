@@ -14,6 +14,40 @@ const javaScriptWords = [
   'clearInterval', 'fetch', 'alert', 'prompt', 'confirm', 'do', 'in', 'of',
 ];
 
+/// These are only used for their members, so a dot comes after them.
+const javaScriptObjects = {
+  'console', 'document', 'window', 'Math', 'JSON', 'localStorage', 'this', //
+  'sessionStorage', 'navigator',
+};
+const javaScriptMemberObjects = {'classList', 'style', 'navigator', 'history'};
+
+/// These, too, unless a new one is made.
+const javaScriptClasses = {'Object', 'Array', 'Promise', 'Date', 'Number'};
+
+/// Brackets come after these.
+const javaScriptBlocks = {'if', 'for', 'while', 'switch', 'catch'};
+const javaScriptFunctions = {
+  'parseInt', 'parseFloat', 'isNaN', 'setTimeout', 'setInterval', //
+  'clearTimeout', 'clearInterval', 'fetch', 'alert', 'prompt', 'confirm',
+  'String', 'Boolean', 'super',
+};
+
+/// The members that are not functions. The other ones are.
+const javaScriptProperties = {
+  'length', 'body', 'title', 'documentElement', 'head', 'cookie', //
+  'activeElement', 'forms', 'location', 'readyState', 'innerWidth',
+  'innerHeight', 'localStorage', 'sessionStorage', 'document', 'scrollY',
+  'scrollX', 'onload', 'PI', 'E', 'prototype', 'textContent', 'innerHTML',
+  'innerText', 'value', 'target', 'MAX_SAFE_INTEGER', 'MIN_SAFE_INTEGER',
+  'EPSILON', 'MAX_VALUE',
+};
+
+/// Nothing goes in the brackets of these.
+const javaScriptWithoutValues = {
+  'toLowerCase', 'toUpperCase', 'trim', 'pop', 'shift', 'reverse', //
+  'preventDefault', 'random', 'groupEnd', 'toString',
+};
+
 /// These can't be a value, or a part of one.
 const javaScriptStatements = {
   'const', 'let', 'var', 'return', 'if', 'else', 'for', 'while', 'do', //
@@ -124,6 +158,34 @@ const pythonStatements = {
   'def', 'return', 'while', 'class', 'import', 'from', 'try', 'except', //
   'finally', 'raise', 'pass', 'break', 'continue', 'with', 'assert', 'global',
   'nonlocal', 'elif', 'del', 'match', 'case', 'as',
+};
+
+const pythonFunctions = {
+  'print', 'range', 'len', 'input', 'open', 'enumerate', 'zip', 'sorted', //
+  'sum', 'min', 'max', 'abs', 'round', 'map', 'filter', 'reversed', 'any',
+  'all', 'isinstance', 'type', 'iter', 'next', 'hasattr', 'getattr', 'setattr',
+  'chr', 'ord', 'divmod', 'format',
+};
+const pythonTypes = {
+  'int', 'str', 'float', 'list', 'dict', 'set', 'tuple', 'bool', 'bytes', //
+};
+
+/// The members that are not functions. The other ones are.
+const pythonProperties = {
+  'pi', 'inf', 'e', 'path', 'environ', 'name', 'sep', 'argv', 'stdin', //
+  'stdout', 'stderr', 'version', 'modules', 'platform', 'maxsize',
+  'executable', 'IGNORECASE', 'MULTILINE', 'DOTALL', 'ascii_letters',
+  'digits', 'punctuation', 'ascii_lowercase', 'ascii_uppercase', 'whitespace',
+  'printable', 'JSONDecodeError',
+};
+
+/// Nothing goes in the brackets of these.
+const pythonWithoutValues = {
+  'lower', 'upper', 'strip', 'lstrip', 'rstrip', 'isdigit', 'isalpha', //
+  'isalnum', 'islower', 'isupper', 'title', 'capitalize', 'keys', 'values',
+  'items', 'copy', 'clear', 'close', 'read', 'readline', 'readlines',
+  'swapcase', 'reverse', 'sort', 'total_seconds', 'casefold', 'getcwd',
+  'perf_counter', 'monotonic', 'random', 'time',
 };
 
 const pythonMethods = [

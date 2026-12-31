@@ -34,10 +34,10 @@ void main() {
     'const userName = 1;\nconst userList = 2;\nus|': 'erList',
     'us|\nconst userName = 1;': 'erName',
     'const userName = 1;\nalert(us|);': 'erName',
-    'doc|': 'ument',
-    'console.l|': 'og',
-    'document.q|': 'uerySelector',
-    'const a = [];\na.fi|': 'lter',
+    'doc|': 'ument.',
+    'console.l|': 'og(^)',
+    'document.q|': 'uerySelector(^)',
+    'const a = [];\na.fi|': 'lter(^)',
     'const user = { nickname: 1 };\nuser.ni|': 'ckname',
     'const total = 1;\nconst text = `\${to|}`;': 'tal',
     // Nothing to suggest.
@@ -48,19 +48,19 @@ void main() {
     'const userName = 1;\nconst us|': '',
     'const userName = 1;\nus| = 2;': '',
     'const userName = 1;\nus|er': '',
-    'for|': '',
+    'for|': ' (^)',
     'const userName = 1;\nuserNam|': '',
   });
   check('typescript', {'const userName = 1;\nus|': 'erName'});
   check('python', {
-    'user_name = 1\npr|': 'int',
+    'user_name = 1\npr|': 'int(^)',
     'user_name = 1\nprint(us|)': 'er_name',
     'user_name = 1\nprint(f"{us|}")': 'er_name',
     'user_name = 1\nprint("us|")': '',
     'user_name = 1\n# us|': '',
     'user_name = 1\ndef us|': '',
-    'names = []\nnames.ap|': 'pend',
-    'import random\nrandom.r|': 'andint',
+    'names = []\nnames.ap|': 'pend(^)',
+    'import random\nrandom.r|': 'andint(^)',
   });
   check('css', {
     'h1 {\n  back|\n}': 'ground-color: ',
@@ -132,11 +132,11 @@ void main() {
   });
   check('javascript', {
     'cons|': '',
-    'conso|': 'le',
+    'conso|': 'le.',
     'console.log(1);\ncons|': '',
-    'document.querySelector|': '',
-    'fetch(url)\n  .th|': 'en',
-    'const a = nums\n  .fi|': 'lter',
+    'document.querySelector|': '(^)',
+    'fetch(url)\n  .th|': 'en(^)',
+    'const a = nums\n  .fi|': 'lter(^)',
     'const num1 = 1, nu|': '',
     'function add(num1, nu|)': '',
     'const num1 = 1;\nfunction add(a = nu|)': 'm1',
@@ -169,7 +169,7 @@ void main() {
   });
   check('python', {
     'if no|': '',
-    'x = st|': '',
+    'x = st|': 'r(^)',
     'with open("f") as|': '',
     'import ra|': 'ndom',
     'import math, ra|': 'ndom',
@@ -177,7 +177,7 @@ void main() {
     'def add(num1, nu|)': '',
     'class A:\n    def go(se|)': 'lf',
     'class A:\n    def __in|': 'it__',
-    'if a:\n    x = 1\nelse:\n    text.e|': 'xtend',
+    'if a:\n    x = 1\nelse:\n    text.e|': 'xtend(^)',
     'numbers = 1\nfor nu|': '',
     'class A:\n    def go(self):\n        self.l|': '',
   });
@@ -190,7 +190,7 @@ void main() {
     '<p>I <stro|</p>': 'ng',
     '<a hr|>text</a>': 'ef="^"',
     '<div>\n  <h1>|</div>': '^</h1>',
-    '<script>doc|</script>': 'ument',
+    '<script>doc|</script>': 'ument.',
     '<textarea ro|': 'ws="^"',
     '<head>\n  <lin|': '',
     '<head>\n  <li|': '',
@@ -204,15 +204,15 @@ void main() {
     'const total = 1;\nconst a = () => <p>{page} / {to|}': 'tal',
   });
   check('javascript', {
-    'const x = Ma|': 'th',
+    'const x = Ma|': 'th.',
     'let done = tr|': 'ue',
-    'class A {\n  constr|\n}': 'uctor',
+    'class A {\n  constr|\n}': 'uctor(^)',
     'class A {\n  a() {}\n  sta|\n}': 'tic',
     'const total = 1;\nitems.forEach(function (item) { log(item, to|': 'tal',
     'const total = 1;\nconst t = `\${page} / \${to|}`;': 'tal',
-    'item.classList.add|': '',
-    'item.classList.to|': 'ggle',
-    'console.i|': 'nfo',
+    'item.classList.add|': '(^)',
+    'item.classList.to|': 'ggle(^)',
+    'console.i|': 'nfo(^)',
     'const x = re|': '',
     'console.log(wh|)': '',
   });
@@ -223,12 +223,128 @@ void main() {
   });
   check('tsx', {'const [a, b] = useState<st|>': 'ring'});
   check('python', {
-    'class Dog:\n    def bark(self):\n        se|': 'lf',
-    'class Dog(Animal):\n    def __init__(self):\n        su|': 'per',
+    'class Dog:\n    def bark(self):\n        se|': 'lf.',
+    'class Dog(Animal):\n    def __init__(self):\n        su|': 'per().',
     'total = 1\ndef f(a, b): return g(a, to|)': 'tal',
-    'import json\njson.lo|': 'ads',
-    'import time\ntime.s|': 'leep',
-    'class Dog:\n    def speak(self):\n        pass\n\nd = Dog()\nd.sp|': 'eak',
+    'import json\njson.lo|': 'ads(^)',
+    'import time\ntime.s|': 'leep(^)',
+    'class Dog:\n    def speak(self):\n        pass\n\nd = Dog()\nd.sp|':
+        'eak()',
+  });
+
+  // What always comes after a word is added to it.
+  check('javascript', {
+    'function greet() {}\ngr|': 'eet()',
+    'function greet(name) {}\ngr|': 'eet(^)',
+    'const greet = (name) => name;\ngr|': 'eet(^)',
+    'const total = 1;\nto|': 'tal',
+    'const name = "a";\nname.toUp|': 'perCase()',
+    'const name = "a";\nname.le|': 'ngth',
+    'item.cl|': 'assList.',
+    'item.style.co|': 'lor',
+    'Math.P|': '',
+    'const a = pars|': 'eInt(^)',
+    'wh|': 'ile (^)',
+    'const a = new Da|': 'te(^)',
+    'const a = Obj|': 'ect.',
+    'class Animal {}\nconst a = new An|': 'imal()',
+    // A function that is given to another one is not called.
+    'function greet() {}\nsetTimeout(gr|': 'eet',
+    'function greet() {}\nitem.addEventListener("click", gr|': 'eet',
+    'function greet() {}\nitem.onclick = gr|': 'eet',
+    'function greet() {}\nexport default gr|': 'eet',
+  });
+  check('jsx', {
+    'function greet() {}\nconst a = <button onClick={gr|}>': 'eet',
+  });
+  check('python', {
+    'def greet():\n    pass\ngr|': 'eet()',
+    'def greet(name):\n    pass\ngr|': 'eet(^)',
+    'names = []\nprint(0, le|)': 'n(^)',
+    'for i in ra|': 'nge(^)',
+    'import random\nra|': 'ndom.',
+    'random_number = 1\nrandom_|': 'number',
+    'name = "a"\nname.up|': 'per()',
+    'import math\nmath.p|': '',
+    'a = flo|': 'at(^)',
+    'def add(a: flo|': 'at',
+    'raise Val|': 'ueError(^)',
+    'try:\n    pass\nexcept Val|': 'ueError',
+    'class Dog:\n    pass\ndog = Do|': '',
+    'class Animal:\n    pass\nclass Dog(An|': 'imal',
+    'class Animal:\n    pass\ndog = An|': 'imal()',
+  });
+
+  // What a name is decides whether brackets come after it.
+  // An attribute that is named like a method of a built-in type.
+  check('python', {
+    'class Book:\n    def __init__(self, title):\n        self.ti|': 'tle',
+    'class Book:\n    def __init__(self, title):\n        self.title = title\nbook = Book("a")\nprint(book.ti|)':
+        'tle',
+    'class Cart:\n    def __init__(self):\n        self.items = []\n    def add(self, item):\n        self.it|':
+        'ems',
+    'class C:\n    def __init__(self):\n        self.count = 0\n    def up(self):\n        self.co|':
+        'unt',
+  });
+  // A variable that is named like a method that was called.
+  check('python', {
+    'import random\nchoice = random.choice(["a", "b"])\nif cho|': 'ice',
+    'text = "a"\ncount = text.count("a")\nprint(cou|)': 'nt',
+    'names = []\nindex = names.index("a")\nprint(names[ind|])': 'ex',
+    'area = shape.area()\nprint(ar|)': 'ea',
+  });
+  // A variable whose name is in a text or comment with a bracket.
+  check('python', {
+    'item = input("Enter item(s): ")\nprint(it|)': 'em',
+    '# names(x)\nnames = []\nfor n in na|': 'mes',
+  });
+  // A variable that is named like a built-in function.
+  check('python', {
+    'list = [1, 2]\nfor x in li|': 'st',
+    'input = input("a")\nif inp|': 'ut',
+  });
+  // A function that is passed on.
+  check('python', {
+    'def say_hi():\n    print("hi")\nb = Button(root, command=say|)': '_hi',
+    'def work():\n    pass\nt = Thread(target=wo|)': 'rk',
+    'counts = {}\nbest = max(counts, key=counts.g|)': 'et',
+    'x = sorted(names, key=str.lo|)': 'wer',
+    'x = list(map(str.st|))': 'rip',
+    'd = field(default_factory=li|)': 'st',
+    'p.add_argument("--n", type=flo|)': 'at',
+  });
+  // A property.
+  check('python', {
+    'class C:\n    @property\n    def area(self):\n        return 1\nc = C()\nprint(c.ar|)':
+        'ea',
+  });
+  // A class that is used as a type.
+  check('python', {
+    'class Animal:\n    pass\ndef feed(a: Ani|': 'mal',
+    'class Animal:\n    pass\ndef make() -> Ani|': 'mal',
+    'class Animal:\n    pass\na: list[Ani|': 'mal',
+    'class Animal:\n    pass\nisinstance(x, (Ani|))': 'mal',
+    'if type(x) == flo|': 'at',
+    'class Animal:\n    pass\nif type(x) is Ani|': 'mal',
+  });
+  // Missing brackets.
+  check('python', {
+    'age = input()\nprint(flo|)': 'at(^)',
+    'x = {"a": li|}': 'st(^)',
+    'def get_area(r):\n    return r\nprint("Area:", get|)': '_area(^)',
+    'from random import randint\nx = rand|': 'int(^)',
+    'from math import sqrt\nx = sq|': 'rt(^)',
+    'double = lambda x: x * 2\ny = dou|': 'ble(^)',
+  });
+  // Missing dot.
+  check('python', {
+    'import random, math\nx = rand|': 'om.',
+    'import datetime\nx = dat|': 'etime.',
+  });
+  // Nothing goes in the brackets.
+  check('python', {
+    'class Dog:\n    def bark(self):\n        pass\nd = Dog()\nd.ba|': 'rk()',
+    'class Doggy:\n    pass\nd = Dog|': 'gy()',
   });
 
   test('a very long line does not slow it down', () {
@@ -242,5 +358,44 @@ void main() {
     }
     // It takes some milliseconds. Looking up every name took over a second.
     expect(clock.elapsedMilliseconds, lessThan(1000));
+  });
+
+  // A variable hides the function with its name.
+  check('python', {
+    'def average(nums):\n    average = sum(nums)\n    return aver|': 'age',
+    'def name():\n    pass\ndef greet(name):\n    print(na|)': 'me',
+    'def letter(x):\n    pass\nfor letter in "abc":\n    print(lett|)': 'er',
+    'class A:\n    def total(self):\n        pass\n'
+        'class B:\n    def b(self):\n        self.total = 1\n'
+        '        print(self.tot|)': 'al',
+    // Not outside of that function.
+    'def total(a):\n    total = 1\n    return total\nprint(tot|)': 'al(^)',
+  });
+
+  // A variable hides the function with its name.
+  check('javascript', {
+    'function total(a) {\n  let total = 0;\n  return tot|\n}': 'al',
+    'function total(a) {\n  return 1;\n}\ntot|': 'al(^)',
+  });
+
+  // A function that is passed on.
+  check('python', {
+    'def say_hi(a):\n    pass\nx = sorted(d.items(), key=say|)': '_hi',
+    'def say_hi(a):\n    pass\nb = Button(\n    root,\n    command=say|\n)':
+        '_hi',
+    'def say_hi(a):\n    pass\nroot.after(1000, say|)': '_hi',
+    'def say_hi(a):\n    pass\nx = say|': '_hi(^)',
+    'print("All except", str|)': '(^)',
+  });
+
+  // Classes.
+  check('python', {
+    'from enum import Enum\nclass Color(Enum):\n    RED = 1\nc = Col|': 'or.',
+    'class Config:\n    SIZE = 1\nprint(Conf|)': 'ig.',
+    '@dataclass\nclass Point:\n    x: int\np = Poi|': 'nt(^)',
+    'class Board:\n    def __init__(\n        self,\n        width,\n    ):\n'
+        '        pass\nb = Boa|': 'rd(^)',
+    'class Book:\n    title = "x"\nbook = Book()\nprint(book.ti|)': 'tle',
+    'if type(x) in (int, flo|)': 'at',
   });
 }

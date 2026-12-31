@@ -8,6 +8,8 @@ import '../highlighting/engine/language_registry.dart';
 import '../highlighting/engine/tokenizer.dart';
 import 'suggestion_words.dart';
 
+part 'suggestion_punctuation.dart';
+
 class Suggestion {
   const Suggestion(this.text, {int? caret, String? word})
       : caret = caret ?? text.length,
@@ -177,7 +179,7 @@ class _Suggester {
     // The name of a field looks the same as a word that starts a member.
     if (_hasScope(scopes, 'variable.object.property')) {
       return _hasScope(scopes, 'meta.class') && rest.trim().isEmpty
-          ? _pick(typed, words: isTypeScript ? typeScriptInClass : inClass)
+          ? _pickInClass(typed)
           : null;
     }
     if (_hasScope(scopes, 'variable.parameter') ||
@@ -186,7 +188,11 @@ class _Suggester {
     }
 
     final object = _memberOf.firstMatch(rest);
-    if (object != null) return _suggestMember(typed, object[1], language);
+    if (object != null) {
+      return _withPunctuation(
+          _suggestMember(typed, object[1], language), rest, language,
+          isMember: true);
+    }
 
     if (isTypeScript &&
         (_hasScope(scopes, 'meta.type') || _typeArguments.hasMatch(rest))) {
@@ -205,11 +211,22 @@ class _Suggester {
         line > 0 &&
         rest.trim().isEmpty &&
         lines[line - 1].contains('def __init__');
-    return _pick(typed,
+    final found = _pick(typed,
         first: startsClass ? const ['super'] : const [],
         names: _namesIn(language)
             .where((name) => name != loopVariable && fits(name)),
-        words: words.where(fits).toList());
+        words: words.where(fits).toList(),
+        orLess: true);
+    return _withPunctuation(found, rest, language, isMember: false);
+  }
+
+  Suggestion? _pickInClass(String typed) {
+    final found =
+        _pick(typed, words: isTypeScript ? typeScriptInClass : inClass);
+    return found?.word == 'constructor'
+        ? Suggestion('${found!.text}()',
+            caret: found.text.length + 1, word: found.word)
+        : found;
   }
 
   Suggestion? _suggestMember(String typed, String? object, _Language language) {
@@ -222,16 +239,18 @@ class _Suggester {
       return _pick(typed,
           names: _namesIn(language, members: true).followedBy(
               _namesIn(language).where((name) => !words.contains(name))),
-          shortest: 1);
+          shortest: 1,
+          orLess: true);
     }
     // What isn't known of a known object is better left out than guessed.
     final known = members[object];
     return known != null
-        ? _pick(typed, words: known, shortest: 1)
+        ? _pick(typed, words: known, shortest: 1, orLess: true)
         : _pick(typed,
             names: _namesIn(language, members: true),
             words: members['']!,
-            shortest: 1);
+            shortest: 1,
+            orLess: true);
   }
 
   Suggestion? _suggestAttribute() {
@@ -497,18 +516,22 @@ _TagPart? _partOf(List<String> scopes) {
 ///
 /// All words are in the order of how much they are used. When the first that
 /// fits is complete, or only misses its last letter, then that is probably what
-/// is being typed, and not a longer one that starts the same.
+/// is being typed, and not a longer one that starts the same. It is only
+/// returned with [orLess], for a caller that has more to add.
 Suggestion? _pick(String? typed,
     {List<String> first = const [],
     Iterable<String> names = const [],
     List<String> words = const [],
     int shortest = 2,
+    bool orLess = false,
     String after = ''}) {
   if (typed == null || typed.length < shortest) return null;
-  if (first.contains(typed) || words.contains(typed)) return null;
+  if (first.contains(typed) || words.contains(typed)) {
+    return orLess ? Suggestion('', word: typed) : null;
+  }
   bool fits(String word) => word.startsWith(typed);
   bool isAlmost(String word) => word.length < typed.length + _least;
-  Suggestion? found(String word) => isAlmost(word)
+  Suggestion? found(String word) => isAlmost(word) && !orLess
       ? null
       : Suggestion(word.substring(typed.length) + after, word: word);
 

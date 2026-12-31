@@ -63,7 +63,8 @@ extension _EditorSuggestions on EditorState {
     if (_isPython) {
       // A command is ignored while the keyboard is still composing a word.
       if (controller.value.composing.isValid) controller.clearComposing();
-      insertText(suggestion.text);
+      _insertText(suggestion.text.substring(0, suggestion.caret),
+          completes: true);
     } else {
       controller.value = TextEditingValue(
         text: controller.text

@@ -2,6 +2,7 @@ part of 'editor.dart';
 
 enum _DeferredPythonOperation {
   input,
+  complete,
   indent,
   dedent,
   enter,
@@ -272,6 +273,9 @@ _DeferredPythonResult? _formatPythonInputBatch(_DeferredPythonBatch job) {
           ? engine.backspace(before, editableStart: start, editableEnd: end)
           : engine.formatEditUpdate(before, after,
               editableStart: start, editableEnd: end),
+      _DeferredPythonOperation.complete => engine.formatEditUpdate(
+          before, after,
+          editableStart: start, editableEnd: end, completes: true),
       _DeferredPythonOperation.indent =>
         engine.indent(before, editableStart: start, editableEnd: end),
       _DeferredPythonOperation.dedent =>
@@ -599,6 +603,7 @@ extension _DeferredPythonEditor on EditorState {
       case _DeferredPythonOperation.paste:
       case _DeferredPythonOperation.literalPaste:
       case _DeferredPythonOperation.input:
+      case _DeferredPythonOperation.complete:
         insertion = inserted;
       default:
         break;

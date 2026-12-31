@@ -1,11 +1,20 @@
 part of 'editor.dart';
 
+final _stringOrComment = RegExp(r'(?<!:)//.*|/\*[\s\S]*?\*/'
+    r'|"(?:[^"\\\n]|\\.)*"'
+    r"|'(?:[^'\\\n]|\\.)*'");
+
 class _EditorIndentFormatter extends TextInputFormatter {
   const _EditorIndentFormatter(
-      {required this.language, required this.indentSize});
+      {required this.language,
+      required this.indentSize,
+      required this.closesBrackets});
 
   final String language;
   final int indentSize;
+
+  /// Whether there can be a closing bracket that was not typed.
+  final bool closesBrackets;
   static final _leadingWhitespace = RegExp(r'^[ \t]*');
 
   @override
@@ -18,6 +27,10 @@ class _EditorIndentFormatter extends TextInputFormatter {
         !newValue.selection.isCollapsed ||
         (newValue.composing.isValid && !newValue.composing.isCollapsed)) {
       return newValue;
+    }
+    if (closesBrackets) {
+      final next = _overClosingBracket(oldValue, newValue);
+      if (next != null) return next;
     }
     final dedented = _backspaceIndentation(oldValue, newValue);
     if (dedented != null) return dedented;
@@ -55,6 +68,58 @@ class _EditorIndentFormatter extends TextInputFormatter {
           affinity: newValue.selection.affinity),
       composing: TextRange.empty,
     );
+  }
+
+  /// Typing the `)` that is there already goes past it, and removing the `(` of
+  /// an empty pair removes both.
+  TextEditingValue? _overClosingBracket(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = oldValue.text;
+    final caret = oldValue.selection.extentOffset;
+    if (!oldValue.selection.isCollapsed || !text.startsWith(')', caret)) {
+      return null;
+    }
+    if (newValue.text == text.replaceRange(caret, caret, ')')) {
+      return _missesClosingBracket(text, caret)
+          ? null
+          : oldValue.copyWith(
+              selection: TextSelection.collapsed(offset: caret + 1),
+              composing: TextRange.empty);
+    }
+    if (caret > 0 &&
+        text[caret - 1] == '(' &&
+        newValue.text == text.replaceRange(caret - 1, caret, '')) {
+      return newValue.copyWith(
+          text: text.replaceRange(caret - 1, caret + 1, ''));
+    }
+    return null;
+  }
+
+  /// Whether more brackets are open before [caret] than are closed after it.
+  /// The ones in strings and comments don't count.
+  static bool _missesClosingBracket(String text, int caret) {
+    final code = text.replaceAllMapped(
+        _stringOrComment, (match) => ' ' * match[0]!.length);
+    if (code[caret] != ')') return true;
+    var open = 0;
+    // Not before the statement: a bracket that is missing in earlier code
+    // doesn't matter here.
+    var closed = 0;
+    for (var i = caret - 1; i >= 0 && (code[i] != '\n' || closed > 0); i--) {
+      if (')]}'.contains(code[i])) closed++;
+      if ('([{'.contains(code[i])) {
+        if (closed > 0) {
+          closed--;
+        } else if (code[i] == '(') {
+          open++;
+        }
+      }
+    }
+    for (var i = caret; i < code.length && open > 0; i++) {
+      if (code[i] == '(') open++;
+      if (code[i] == ')') open--;
+    }
+    return open > 0;
   }
 
   TextEditingValue? _backspaceIndentation(
