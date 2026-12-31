@@ -118,7 +118,8 @@ need one, such as `img`, only get their name.
 
 When typing stops right before code that closes something, the same button takes the
 cursor past it, one step for each tap: out of a quote, a bracket or a tag, and to the
-end of a block if the next row only closes it. It adds no code.
+end of a block if the next row only closes it. It adds no code. In CSS, it adds the `;`
+after a value that can be finished: after `10px`, but not after `10`.
 
 Brackets, quotes and backticks get their closing one while typing, as they always do in
 Python. Enter between a pair, or between an opening and a closing tag, gives the cursor a

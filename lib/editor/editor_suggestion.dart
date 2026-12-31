@@ -12,7 +12,7 @@ class _ActiveSuggestion {
 }
 
 /// How long typing has to stop before the button that goes past closing code
-/// comes. It would be there all the time otherwise.
+/// or ends a value comes. It would be there all the time otherwise.
 const _stepDelay = Duration(milliseconds: 500);
 
 extension _EditorSuggestions on EditorState {
@@ -549,7 +549,7 @@ class _InlineSuggestionState extends State<_InlineSuggestion> {
           container: true,
           button: true,
           // It would be read out after every pause.
-          liveRegion: !active.isStep,
+          liveRegion: !active.isStep && !active.suggestion.endsValue,
           sortKey: const OrdinalSortKey(1),
           label: active.isStep
               ? options.stepLabel?.call(word) ?? 'Go past $word'

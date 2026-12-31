@@ -36,7 +36,7 @@ void main() {
         before.length - 1, before.last.length);
     if (found == null) return '';
     final to = offset + found.past;
-    return text.replaceRange(to, to, '|');
+    return text.replaceRange(to, to, '${found.text}|');
   }
 
   /// Each tap leads from one of [states] to the next one.
@@ -606,6 +606,101 @@ void main() {
   checkSteps('python', ['f"{{{a|}}}"', 'f"{{{a}|}}"']);
 
   checkSteps('css', ['a {\n  b: red;|\n}', 'a {\n  b: red;\n}|']);
+
+  // The `;` after a value.
+  checkSteps('css', [
+    'a {\n  color: rgb(0, 0, 0|)\n}',
+    'a {\n  color: rgb(0, 0, 0)|\n}',
+    'a {\n  color: rgb(0, 0, 0);|\n}',
+    'a {\n  color: rgb(0, 0, 0);\n}|',
+  ]);
+  for (final value in [
+    'color: red', 'color: MidnightBlue', 'color: #fff', 'color: #a1b2c3', //
+    'color: var(--b)', 'color: red !important', 'width: 10px', 'width: 50%',
+    'width: calc(100% - (1px + 2px))', 'margin: 0', 'margin: 0 auto',
+    'content: "("', "font-family: 'Lato', sans-serif", 'opacity: 0.5',
+    'z-index: -1', 'font-weight: 700', 'aspect-ratio: 16 / 9', '--b: 10px',
+    'border: none', 'border: 0', 'border: 1px solid red',
+    'border: 1px solid var(--b)', 'border-radius: 5px', 'border-width: 1px',
+    'box-shadow: 0 0 5px rgba(0, 0, 0, 0.5)', 'transition: all 0.3s ease',
+    'transition: none', 'grid-template-columns: repeat(2, 1fr)',
+    'background-repeat: repeat', 'transition:\n    color 1s,\n    top 2s',
+    'color: red !IMPORTANT', 'transition: top 1S', 'grid-row-end: 2',
+    'columns: 2', 'width: 0.0', 'opacity: 1e-1', r'content: "a\"("',
+    'content: "a;b"', 'background: url("data:image/svg+xml;utf8,<svg></svg>")',
+    'background: url(data:image/png;base64)', 'color: /* a; } */ red',
+    'width: calc((100% - 2px) / 2)', 'grid-template-columns: [a] 1fr [b]',
+    '-webkit-line-clamp: 2', 'border-inline: 1px solid red',
+    'border: 1px solid red !important', 'transition: revert',
+    'font: 16px Arial', 'font: italic 16px/1.5 "Open Sans", serif',
+    'font: small serif', 'font: inherit', 'font: 16px/var(--a) var(--b)',
+    'zoom: 1.5', 'counter-reset: a 2', 'border-image-slice: 10',
+    'font-display:optional', 'width: 0 !important', 'color:red!important',
+  ]) {
+    test('css ends: $value', () {
+      for (final after in ['', '\n}', '\n\n  color: red;\n}', '\n}\nb {\n}']) {
+        expect(step('css', 'a {\n  $value|$after'), 'a {\n  $value;|$after');
+      }
+      expect(step('html', '<style>\na {\n  $value|\n}\n</style>'),
+          '<style>\na {\n  $value;|\n}\n</style>');
+    });
+  }
+  checkSteps('css', [
+    'a {\n  color: red|\n  /* b */\n  top: 0;\n}',
+    'a {\n  color: red;|\n  /* b */\n  top: 0;\n}',
+  ]);
+  checkSteps('css', ['a { /* b */ top: 0|\n}', 'a { /* b */ top: 0;|\n}']);
+  checkSteps('css',
+      ['a {\n  top: 0|\nb { top: 0; }', 'a {\n  top: 0;|\nb { top: 0; }']);
+  checkSteps('html', [
+    '<STYLE>\na {\n  top: 0|\n</STYLE>',
+    '<STYLE>\na {\n  top: 0;|\n</STYLE>',
+  ]);
+  for (final value in [
+    'width: 10', 'width: 10p', 'color: #ff', 'color: re', 'color:', //
+    'color: ', 'color: red ', 'color: rgb(0, 0, 0', 'width: calc(1px + 2px',
+    'opacity: 0.', 'font-weight: 7', 'content: "a', 'color: red;',
+    'font-family: Arial,', 'color: red !', 'border: 1px', 'border: 1px solid',
+    'border: 1px solid #f', 'box-shadow: 0', 'box-shadow: 0 0 5px red, 0 0 5px',
+    'transition: color', 'animation: a 0', 'font: 16px', 'color: my-red',
+    'grid-template-columns: repeat', 'transition: color 1s, opacity',
+    'grid-template-columns: [start', '--a: [red', 'font: 16PX', 'columns: 1.',
+    r'content: var(--a, "a\")"', 'grid-template-columns: REPEAT',
+    'font: 16px !important', 'border: 1px solid !important', '!important',
+    'color: !important', 'border-inline: 1px solid', 'opacity: 1.2.3',
+    'border: /* red */ 1px solid', 'transition: top /* 1s */ ease',
+    'font: small', 'font: bold', 'font: 16px/normal', 'font: 16px/var(--a)',
+    'font: calc(16px + 1vw)', 'font: small !important', 'width: 10 !important',
+    'width: 10p !important', 'color: #ff !important', 'color: re !important',
+    'width: calc(1px]', '--a: [red)',
+    // The row above misses its `;`.
+    'opacity: 1\n  width: 10', 'color: red\n  font: 16px',
+    'color: red\n  border: 1px solid',
+  ]) {
+    test('css goes on: $value', () {
+      expect(step('css', 'a {\n  $value|\n  color: red;\n}'), '');
+    });
+  }
+  for (final (language, code) in [
+    ('css', 'a {\n  margin: 0|\n    auto;\n}'),
+    ('css', 'a {\n  color: red|\n  ;\n}'),
+    ('css', 'a {\n  color: red|\n  /* b */ ;\n}'),
+    ('css', 'a {\n  margin: 0|\n  /* b */ auto;\n}'),
+    ('css', 'a {\n  margin: 0|\n  /* b\n  c */\n  auto;\n}'),
+    ('css', 'form {\n  input:disabled|\n  {\n    color: red;\n  }\n}'),
+    ('css', 'form {\n  input:disabled|\n}'),
+    ('css', 'a {\n  color: red| blue;\n}'),
+    ('css', 'a:hover|\n{\n}'),
+    ('css', 'ul {\n  li:nth-child(2)|\n  {\n  }\n}'),
+    ('css', '@media (max-width: 10px)|\n{\n}'),
+    ('css', '/* a { color: red|\n*/'),
+    ('html', '<p style="color: red|'),
+    ('html', '<p>color: red|\n</p>'),
+    ('javascript', 'a = {\n  color: "red"|\n'),
+  ]) {
+    test('$language does not end: $code',
+        () => expect(step(language, code), ''));
+  }
 
   for (final (language, code) in [
     // Nothing is in it yet.

@@ -4,13 +4,17 @@ class _EditorIndentFormatter extends TextInputFormatter {
   const _EditorIndentFormatter(
       {required this.controller,
       required this.indentSize,
-      required this.closesBrackets});
+      required this.closesBrackets,
+      required this.onTypedPast});
 
   final TextEditingControllerIDE controller;
   final int indentSize;
 
   /// Whether brackets and quotes get their closing one.
   final bool closesBrackets;
+
+  /// Called when a closing one that is there already was typed.
+  final VoidCallback onTypedPast;
   static final _leadingWhitespace = RegExp(r'^[ \t]*');
 
   @override
@@ -33,7 +37,10 @@ class _EditorIndentFormatter extends TextInputFormatter {
                   controller.language, oldValue.text, code.lines, code.tokens,
                   firstLine: code.firstLine, indentSize: indentSize)
               .format(oldValue, newValue);
-      if (next != null) return next;
+      if (next != null) {
+        if (next.text == oldValue.text) onTypedPast();
+        return next;
+      }
     }
     final dedented = _backspaceIndentation(oldValue, newValue);
     if (dedented != null) return dedented;

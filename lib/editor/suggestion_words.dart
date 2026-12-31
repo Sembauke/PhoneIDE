@@ -373,6 +373,22 @@ const cssValues = {
 /// Every property takes these.
 const cssCommonValues = ['inherit', 'initial', 'unset'];
 
+/// What goes before the color of a border or a shadow.
+const cssLineStyles = {
+  'solid', 'dashed', 'dotted', 'double', 'groove', 'ridge', 'inset', //
+  'outset', 'hidden', 'thin', 'medium', 'thick',
+};
+
+/// Properties with a number that has no unit.
+const cssNumberProperties = {
+  'z-index', 'line-height', 'order', 'flex', 'flex-grow', //
+  'flex-shrink', 'grid-row', 'grid-column', 'grid-area', 'grid-row-start',
+  'grid-row-end', 'grid-column-start', 'grid-column-end', 'aspect-ratio',
+  'animation-iteration-count', 'column-count', 'columns', 'tab-size', 'scale',
+  'line-clamp', 'zoom', 'orphans', 'widows', 'font-size-adjust',
+  'shape-image-threshold',
+};
+
 const cssFunctionValues = {
   'linear-gradient': _colors,
   'radial-gradient': ['circle', 'ellipse', ..._colors],

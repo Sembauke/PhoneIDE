@@ -24,7 +24,9 @@ extension _Steps on _Suggester {
     if (before.trim().isEmpty || !_onlyClosers.hasMatch(after)) return null;
     final scopes = _scopesAt(tokens[line], column - 1);
     if (_hasScope(scopes, 'comment')) return null;
-    if (after.trim().isEmpty) return _pastNextRow(scopes);
+    if (after.trim().isEmpty) {
+      return _endCssValue(scopes) ?? _pastNextRow(scopes);
+    }
 
     final space = after.length - after.trimLeft().length;
     final rest = after.substring(space);
@@ -62,6 +64,97 @@ extension _Steps on _Suggester {
         _endOfStatement.hasMatch(rest.substring(1))
             ? rest.substring(0, 2)
             : rest[0]);
+  }
+
+  /// The `;` after a value in CSS that can be finished.
+  Suggestion? _endCssValue(List<String> scopes) {
+    // The highlighter ends a value too early after brackets in brackets.
+    if (!_hasScope(scopes, 'meta.property-value') &&
+            !(_hasScope(scopes, 'meta.property-list') &&
+                before.endsWith(')')) ||
+        _hasScope(scopes, 'meta.tag') ||
+        before.endsWith(' ')) {
+      return null;
+    }
+    for (var row = line + 1; row < lines.length; row++) {
+      final next = _cssCode(row);
+      if (next.trim().isEmpty) continue;
+      if (!_startsCss.hasMatch(next)) return null;
+      break;
+    }
+    final declaration = _cssDeclaration.toLowerCase();
+    final property =
+        _cssValue.firstMatch(declaration)?[1]?.replaceFirst(_cssVendor, '');
+    final all = declaration.substring(declaration.indexOf(':') + 1);
+    if (property == null ||
+        property != 'font-display' && _cssNestedSelector.hasMatch(all)) {
+      return null;
+    }
+    // Without what is in brackets.
+    var outside = all;
+    while (outside.contains(_cssBrackets)) {
+      outside = outside.replaceAll(_cssBrackets, ' x ');
+    }
+    if (outside.contains(_cssOpening)) return null;
+
+    // What goes before `!important` has to be finished as well.
+    final value = all.replaceFirst(_cssImportant, '');
+    if (value.trim().isEmpty) return null;
+    final end = column - (all.length - value.length);
+    if (end > 0 && !_isWholeCssValue(property, value, end) ||
+        _needsMore(property, outside.replaceFirst(_cssImportant, ''))) {
+      return null;
+    }
+    return const Suggestion.endValue();
+  }
+
+  /// Whether the last word or number of [value], until [end], is complete.
+  bool _isWholeCssValue(String property, String value, int end) {
+    final scopes = _scopesAt(tokens[line], end - 1);
+    if (_hasScope(scopes, 'support.constant')) {
+      final word = _cssNameBefore.firstMatch(value)?[0];
+      return word != null &&
+          tokens[line].any(
+              (token) => token.end == end && token.start == end - word.length);
+    }
+    if (_hasScope(scopes, 'constant.numeric') &&
+        !_hasScope(scopes, 'keyword.other.unit')) {
+      return _isWholeNumber(property, value);
+    }
+    return _hasScope(scopes, 'keyword.other.unit') ||
+        _hasScope(scopes, 'constant.other.color') ||
+        _isQuote(scopes, '.end') ||
+        value.endsWith(')') ||
+        value.endsWith(']');
+  }
+
+  /// Whether [value] still misses what nearly always comes in it.
+  bool _needsMore(String property, String value) {
+    if (property == 'font') return !_cssFont.hasMatch(value.trim());
+    final last = value.substring(value.lastIndexOf(',') + 1).trim();
+    if (_cssWithColor.hasMatch(property)) {
+      return !last.contains('#') &&
+          !(last == '0' && !property.endsWith('shadow')) &&
+          _cssWords
+              .allMatches(last)
+              .every((word) => cssLineStyles.contains(word[0]));
+    }
+    if (property == 'transition' || property == 'animation') {
+      return !_cssTime.hasMatch(last) && !_cssWithoutTime.hasMatch(last);
+    }
+    return property.startsWith('grid') && last.endsWith('repeat');
+  }
+
+  /// Not one that still needs its unit.
+  bool _isWholeNumber(String property, String value) {
+    final number = _cssNumber.firstMatch(value)?[1];
+    if (number == null) return false;
+    if (property == 'font-weight') return number.length > 2;
+    return cssNumberProperties.contains(property) ||
+        _cssWithNumber.hasMatch(property) ||
+        double.parse(number) == 0 &&
+            !property.startsWith('transition') &&
+            !property.startsWith('animation');
   }
 
   /// Whether [closing] ends the block that the statement before it is in.
@@ -125,6 +218,33 @@ extension _Steps on _Suggester {
   }
 }
 
+/// The first row after a declaration that is finished.
+final _startsCss =
+    RegExp(r'^\s*(?:\}|</style|@|[\w-]+\s*:|[^{\s].*\{)', caseSensitive: false);
+
+/// A selector in another rule. It looks like a property with a value.
+final _cssNestedSelector = RegExp(r'^(?:(?:active|disabled|enabled|optional)$|'
+    r'(?:not|is|where|has|lang|nth-[\w-]+)\()');
+final _cssVendor = RegExp(r'^-(?:webkit|moz|ms|o)-');
+final _cssImportant = RegExp(r'\s*!\s*important$');
+final _cssOpening = RegExp(r'[(\[]');
+final _cssBrackets = RegExp(r'[\w-]*\([^()\[\]]*\)|\[[^()\[\]]*\]');
+final _cssWithNumber = RegExp(r'opacity$|^(?:border-image|counter|stroke)-');
+
+/// A font with its size and a family, or the name of a whole one.
+final _cssFont = RegExp(r'(?:^|\s)(?:[\d.]+[a-z%]+|x|(?:xx?-)?(?:small|large)'
+    r'|medium|smaller|larger)(?:\s*/\s*[\w.%-]+)?\s+[^\s/]'
+    r'|^(?:inherit|initial|unset|revert|revert-layer|caption|icon|menu'
+    r'|message-box|small-caption|status-bar)$');
+final _cssWithColor = RegExp(
+    r'^(?:border(?:-(?:top|right|bottom|left|(?:inline|block)(?:-(?:start|end))?))?'
+    r'|outline|column-rule|.*-shadow)$');
+final _cssWords = RegExp(r'(?<![\w#.-])[a-zA-Z][\w-]*');
+final _cssTime = RegExp(r'\d(?:s|ms)\b');
+final _cssWithoutTime =
+    RegExp(r'^(?:none|inherit|initial|unset|revert|revert-layer|x)$');
+final _cssNumber =
+    RegExp(r'(?:^|[\s,/])[-+]?((?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)$');
 final _closesCode = RegExp(r'^\s*</(?:script|style)>');
 final _word = RegExp(r'[\p{L}\p{N}_$%]$', unicode: true);
 

@@ -16,12 +16,23 @@ class Suggestion {
       : caret = caret ?? text.length,
         word = word ?? text,
         past = 0,
-        endsTag = false;
+        endsTag = false,
+        endsValue = false;
 
   /// Ends a tag that opens an element. [text] starts with the rest of its name.
   const Suggestion.endTag(this.text, {required this.caret, required this.word})
       : past = 0,
-        endsTag = true;
+        endsTag = true,
+        endsValue = false;
+
+  /// Ends a value in CSS.
+  const Suggestion.endValue()
+      : text = ';',
+        caret = 1,
+        word = ';',
+        past = 0,
+        endsTag = false,
+        endsValue = true;
 
   /// Adds nothing, but takes the cursor past [code].
   Suggestion.past(String code)
@@ -29,7 +40,8 @@ class Suggestion {
         caret = 0,
         word = code.trim(),
         past = code.length,
-        endsTag = false;
+        endsTag = false,
+        endsValue = false;
 
   /// What to add at the cursor.
   final String text;
@@ -46,6 +58,9 @@ class Suggestion {
 
   /// Whether it only ends the tag at the cursor.
   final bool endsTag;
+
+  /// Whether it is the `;` after a value.
+  final bool endsValue;
 }
 
 enum _Language { html, css, javascript, python }
@@ -102,6 +117,7 @@ final _compared = RegExp(r'''[\w$)\]"'`](?<!\b(?:return|default))\s*$''');
 final _tagOrComment = RegExp(r'<!--|/\*|<(/?)([a-zA-Z][\w.:-]*)');
 final _attribute = RegExp(r'\s([a-zA-Z-]+)$');
 final _cssProperty = RegExp(r'(?:^|[{;])\s*([\w-]+)$');
+final _cssSeparator = RegExp('[;{}]');
 final _cssValue = RegExp(r'^\s*([\w-]+)\s*:', multiLine: true);
 final _cssFunction = RegExp(r'([\w-]*)\((?:[^()]|\([^()]*\))*$');
 
@@ -441,6 +457,42 @@ class _Suggester {
       !htmlFlags.contains(attribute.toLowerCase()) &&
       !(_nextRow ?? after).trimLeft().startsWith('=');
 
+  /// The property and its value until the cursor. It can start rows above it.
+  String get _cssDeclaration {
+    var code = _cssCode(line).substring(0, column);
+    for (var i = line - 1;
+        i >= 0 &&
+            line - i < 20 &&
+            !code.contains(_cssSeparator) &&
+            // The one above it can miss its `;`.
+            !_cssValue.hasMatch(code);
+        i--) {
+      code = '${_cssCode(i)}\n$code';
+    }
+    return code.substring(code.lastIndexOf(_cssSeparator) + 1);
+  }
+
+  /// A row with spaces for its comments and quotes for the text in it, so that
+  /// only code is left to look for.
+  String _cssCode(int row) {
+    final text = lines[row];
+    final code = StringBuffer();
+    var at = 0;
+    for (final Token(:start, :end, :scopes) in tokens[row]) {
+      final isComment = _hasScope(scopes, 'comment');
+      if (!isComment &&
+          !_hasScope(scopes, 'string') &&
+          !_hasScope(scopes, 'variable.parameter.url')) {
+        continue;
+      }
+      code
+        ..write(text.substring(at, start))
+        ..write((isComment ? ' ' : '"') * (end - start));
+      at = end;
+    }
+    return (code..write(text.substring(at))).toString();
+  }
+
   Suggestion? _suggestCss(List<String> scopes) {
     final typed = _cssNameBefore.firstMatch(before)?[0];
     if (typed == null || !_hasScope(scopes, 'meta.property-list')) return null;
@@ -454,15 +506,7 @@ class _Suggester {
     final rest = before.substring(0, before.length - typed.length);
     if (rest.endsWith('!')) return _pick(typed, words: const ['important']);
 
-    // A value can go on over several lines.
-    var declaration = before;
-    for (var i = line - 1;
-        i >= 0 && line - i < 20 && !declaration.contains(RegExp('[;{}]'));
-        i--) {
-      declaration = '${lines[i]}\n$declaration';
-    }
-    declaration =
-        declaration.substring(declaration.lastIndexOf(RegExp('[;{}]')) + 1);
+    final declaration = _cssDeclaration;
     final function = _cssFunction.firstMatch(declaration)?[1];
     if (function != null) {
       return _pick(typed, words: cssFunctionValues[function] ?? const []);

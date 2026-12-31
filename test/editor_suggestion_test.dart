@@ -1389,6 +1389,64 @@ void main() {
     expect(shown(state), 'log(|');
   });
 
+  testWidgets('a value in CSS ends with a tap', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final state = await open(tester, 'css', 'a');
+    await typeAt(tester, state, 'h1 {\n  text-align: cen|\n}');
+    await tester.tap(button);
+    await tester.pump();
+    expect(shown(state), 'h1 {\n  text-align: center|\n}');
+    // The second tap of a double tap does nothing.
+    expect(button, findsNothing);
+    await tester.pump(pause);
+    expect(suggestion, findsOneWidget);
+    expect(find.bySemanticsLabel('Complete ;'), findsOneWidget);
+    await tester.tap(suggestion);
+    await tester.pump();
+    expect(shown(state), 'h1 {\n  text-align: center;|\n}');
+    await tester.pump(pause);
+    await tester.tap(button);
+    await tester.pump();
+    expect(shown(state), 'h1 {\n  text-align: center;\n}|');
+    semantics.dispose();
+  });
+
+  for (final (language, states) in [
+    ('css', ['h1 {\n  content: "Hi|"\n}', 'h1 {\n  content: "Hi";|\n}']),
+    ('javascript', ['log("Hi|")', 'log("Hi")|']),
+  ]) {
+    testWidgets('the button comes after typing a closing quote in $language',
+        (tester) async {
+      final state = await open(tester, language, 'a');
+      await typeAt(tester, state, states.first);
+      await press(tester, state, '"');
+      expect(shown(state), states.first.replaceFirst('|"', '"|'));
+      expect(button, findsNothing);
+      await tester.pump(pause);
+      await tester.tap(button);
+      await tester.pump();
+      expect(shown(state), states.last);
+      await tester.pump(pause);
+      // Moving the cursor is still not typing.
+      state.inController.selection = const TextSelection.collapsed(offset: 6);
+      await tester.pump(pause);
+      expect(button, findsNothing);
+    });
+  }
+
+  testWidgets('the end of a value goes away when typing on', (tester) async {
+    final state = await open(tester, 'css', 'a');
+    await typeAt(tester, state, 'h1 {\n  margin: 0|\n}');
+    expect(button, findsNothing);
+    await tester.pump(pause);
+    expect(button, findsOneWidget);
+    await press(tester, state, ' ');
+    expect(button, findsNothing);
+    await tester.pump(pause);
+    expect(button, findsNothing);
+    expect(shown(state), 'h1 {\n  margin: 0 |\n}');
+  });
+
   testWidgets('the end of a tag comes right after its name', (tester) async {
     final state = await open(tester, 'html', 'a');
     await typeAt(tester, state, '<sec|');

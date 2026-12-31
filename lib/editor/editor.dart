@@ -111,6 +111,9 @@ class EditorState extends State<Editor> {
   final _editorFocused = ValueNotifier<bool>(false);
   final _suggestion = ValueNotifier<_ActiveSuggestion?>(null);
   Timer? _stepTimer;
+
+  /// Whether the cursor moves because a closing bracket or quote was typed.
+  bool _typedPast = false;
   bool _isSlidingBack = false;
   double _viewportWidth = double.infinity;
   final _widthCache = _ContentWidthCache();
@@ -421,7 +424,9 @@ class EditorState extends State<Editor> {
     if (!textChanged && previous.selection != controller.selection) {
       _breakUndoGroup();
       _showSuggestion(null, changed: position);
+      if (_typedPast) _showStepLater(position);
     }
+    _typedPast = false;
     if (textChanged) {
       _suggest(position, changed: position);
       if (!_performingHistory && _isPython && previous.composing.isCollapsed) {
@@ -907,6 +912,7 @@ class EditorState extends State<Editor> {
                               text,
                               region.position,
                               widget.options.regionOptions != null),
+                          onTypedPast: () => _typedPast = true,
                           onTap: () {
                             _snapIndentTap(region.position);
                             handleCurrentFocusedTextfieldController(

@@ -286,6 +286,7 @@ class _CodeField extends StatelessWidget {
       required this.caretOffset,
       required this.indentGuides,
       required this.onChanged,
+      required this.onTypedPast,
       required this.onTap});
 
   final _DocumentRegion region;
@@ -311,6 +312,7 @@ class _CodeField extends StatelessWidget {
   final ScrollController horizontalScrollController;
   final int? Function() caretOffset;
   final ValueChanged<String> onChanged;
+  final VoidCallback onTypedPast;
   final VoidCallback onTap;
 
   @override
@@ -371,7 +373,8 @@ class _CodeField extends StatelessWidget {
           _EditorIndentFormatter(
               controller: controller,
               indentSize: options.indentSize,
-              closesBrackets: options.showSuggestions),
+              closesBrackets: options.showSuggestions,
+              onTypedPast: onTypedPast),
         if (inputFormatter == null)
           FilteringTextInputFormatter.deny(RegExp(r'[“”]'),
               replacementString: '"'),
