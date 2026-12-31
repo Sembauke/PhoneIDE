@@ -116,6 +116,11 @@ When typing stops right before code that closes something, the same button takes
 cursor past it, one step for each tap: out of a quote, a bracket or a tag, and to the
 end of a block if the next row only closes it. It adds no code.
 
+Brackets, quotes and backticks get their closing one while typing, as they always do in
+Python. Enter between a pair, or between an opening and a closing tag, gives the cursor a
+row of its own, and Backspace in an empty pair removes both. In text, such as a string, a
+comment or the text of a page, nothing is added.
+
 The button takes its color from `cursorColor`; `suggestionColor` sets that of the text.
 `suggestionLabel` and `stepLabel` set what a screen reader says for it, to translate it.
 

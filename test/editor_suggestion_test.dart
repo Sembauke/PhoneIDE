@@ -1289,4 +1289,103 @@ void main() {
     await tester.pump(pause);
     expect(button, findsNothing);
   });
+
+  Future<void> press(WidgetTester tester, EditorState state, String key,
+      {TextRange composing = TextRange.empty}) async {
+    final TextEditingValue(:text, :selection) = state.inController.value;
+    tester.testTextInput.updateEditingValue(TextEditingValue(
+        text: text.replaceRange(selection.start, selection.end, key),
+        selection:
+            TextSelection.collapsed(offset: selection.start + key.length),
+        composing: composing));
+    await tester.pump();
+  }
+
+  testWidgets('brackets and quotes close while typing', (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, '|');
+    final saved = <String>[];
+    final editor = tester.widget<Editor>(find.byType(Editor));
+    editor.onTextChange.stream.listen(saved.add);
+    for (final key in 'greet(() => {\nconsole.log("Hi'.split('')) {
+      await press(tester, state, key);
+    }
+    expect(shown(state), 'greet(() => {\n    console.log("Hi|")\n})');
+    await tester.pump(pause);
+    expect(saved.last, 'greet(() => {\n    console.log("Hi")\n})');
+    for (final next in [
+      'greet(() => {\n    console.log("Hi"|)\n})',
+      'greet(() => {\n    console.log("Hi")|\n})',
+      'greet(() => {\n    console.log("Hi")\n})|',
+    ]) {
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(shown(state), next);
+    }
+  });
+
+  testWidgets('a bracket closes after a word the keyboard composes',
+      (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, 'alert|',
+        composing: const TextRange(start: 0, end: 5));
+    await press(tester, state, '(');
+    expect(shown(state), 'alert(|)');
+    await press(tester, state, '’');
+    expect(shown(state), "alert('|')");
+  });
+
+  testWidgets('a pair is undone at once', (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, 'alert|');
+    await tester.pump(const Duration(seconds: 1));
+    await press(tester, state, '(');
+    expect(shown(state), 'alert(|)');
+    await tester.pump(const Duration(seconds: 1));
+    state.undo();
+    await tester.pumpAndSettle();
+    expect(shown(state), 'alert|');
+    state.redo();
+    await tester.pumpAndSettle();
+    expect(state.inController.text, 'alert()');
+    state.inController.selection = const TextSelection.collapsed(offset: 6);
+    await press(tester, state, ')');
+    expect(shown(state), 'alert()|');
+  });
+
+  testWidgets('a pair closes in the editable part of a script', (tester) async {
+    final state = await open(
+        tester, 'html', '<script>\nif (a) {\n\n}\n</script>\n',
+        region: EditorRegionOptions(start: 3, end: 5));
+    final text = state.inController.text;
+    await typeAt(tester, state, '|$text');
+    await press(tester, state, '{');
+    expect(shown(state), startsWith('{|}'));
+  });
+
+  testWidgets('a bracket is not closed if it is after the editable part',
+      (tester) async {
+    final state = await open(tester, 'javascript', 'if (a) \n  b();\n}\nc();\n',
+        region: EditorRegionOptions(start: 0, end: 3));
+    await typeAt(tester, state, 'if (a) |\n  b();');
+    await press(tester, state, '{');
+    expect(shown(state), 'if (a) {|\n  b();');
+  });
+
+  testWidgets('a selection is replaced, not closed', (tester) async {
+    final state = await open(tester, 'javascript', 'a');
+    await typeAt(tester, state, 'a + b|');
+    state.inController.selection =
+        const TextSelection(baseOffset: 0, extentOffset: 5);
+    await press(tester, state, '(');
+    expect(shown(state), '(|');
+  });
+
+  testWidgets('nothing closes without suggestions', (tester) async {
+    final state = await open(tester, 'javascript', 'a', show: false);
+    await typeAt(tester, state, 'log|');
+    await press(tester, state, '(');
+    expect(shown(state), 'log(|');
+  });
 }
